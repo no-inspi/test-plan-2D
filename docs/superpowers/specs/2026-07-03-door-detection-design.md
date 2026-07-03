@@ -16,20 +16,30 @@ poteaux sont **hors périmètre** de cette spec et feront l'objet de blocs sépa
 Plan de référence : `LGS_LA_ARC_BAT_B4_PLN_TN_260616.pdf`, page R+1 (index 3),
 échelle 1:300.
 
-## Constat technique (exploration préalable)
+## Constat technique (exploration préalable, vérifiée en code)
 
 - Chaque porte est dessinée avec un **arc de battement** (débattement du vantail)
-  au trait fin noir (stroke ≈ (0,0,0), largeur ≈ 0,24 pt), accompagné d'une
-  **ligne de vantail** (le rayon droit reliant le gond à la position ouverte).
-- Sur la page R+1, un ajustement de cercle sur les polylignes fines trouve ~210
-  arcs, dont un pic net de rayon à **0,50 m** (et 0,30–0,60 m), cohérent avec des
-  largeurs de porte.
-- Bruit à filtrer : les **cercles de rotation PMR** (~0,75 m de rayon, arc quasi
-  complet ~360°) et les courbes de mobilier (petits rayons < 0,3 m ou grands
-  rayons > 1,1 m). Le discriminant principal est l'**amplitude angulaire** : une
-  porte est un arc **ouvert d'environ 90°**, pas un cercle fermé.
-- Les portes sont au trait (stroke), distinctes des voiles qui sont des formes
-  remplies en gris 50 % — deux voies d'extraction indépendantes.
+  approximé par une **polyligne de segments** (le PDF ne contient **aucune**
+  courbe de Bézier ; tout est en segments `l`), accompagné d'une **ligne de
+  vantail** (le rayon droit reliant le gond à la position ouverte).
+- **Les arcs sont enfouis dans de gros chemins composés** : `get_drawings()`
+  regroupe par état graphique, si bien qu'un seul « tracé » peut contenir >1000
+  segments couvrant tout l'étage. Ajuster un cercle sur un tracé entier échoue.
+  **Il faut d'abord découper chaque tracé en sous-chemins connexes** (segments
+  bout-à-bout) puis ajuster un cercle par sous-chemin. Testé : ce découpage fait
+  passer la détection de ~9 à ~36 centres de portes distincts sur R+1.
+- **Styles mixtes** : les arcs de porte apparaissent tantôt en remplissage gris
+  clair (0,75), tantôt en gris (0,5), tantôt en trait noir fin (0,24 pt). La
+  sélection doit donc se faire **sur la géométrie, pas sur la couleur**.
+- Rayon des arcs de porte : pic à **0,4–0,6 m**, étalé jusqu'à ~1,2 m.
+- Bruit à filtrer : **cercles de rotation PMR** (arc quasi complet), **sanitaires**
+  (cuvettes/vasques = demi-cercles remplis de rayon ~0,4 m, amplitude ~180°),
+  **coins de murs arrondis** et courbes de mobilier. Discriminants :
+  1. amplitude angulaire **≈ 90°** (fenêtre 60–140° ; exclut cercles PMR et
+     demi-cercles sanitaires) ;
+  2. **corroboration par la ligne de vantail** (un segment droit ≈ rayon partant
+     du voisinage du gond) et **gond proche d'un voile/ouverture** (exclut les
+     coins arrondis et arcs de mobilier isolés).
 
 ## Approche retenue
 
@@ -43,29 +53,34 @@ d'accrocher le segment d'ouverture au voile sur lequel repose le gond.
 
 ### 1. Nouveau module `detector/doors.py`
 
-- `extract_thin_strokes(page)` — récupère les polylignes au trait fin noir
-  (items `l` des tracés dont le stroke est noir et le fill absent), sous forme
-  de séquences de points. Voie d'extraction distincte de `extract.py` (qui ne
-  gère que les fills gris des voiles).
+- `iter_subpaths(page)` — parcourt tous les tracés de `page.get_drawings()` et
+  **découpe chaque tracé en sous-chemins connexes** (suites de segments `l`
+  bout-à-bout), quel que soit le style (fill ou stroke, toute couleur). Retourne
+  des polylignes (séquences de points) avec, pour chacune, une référence au style
+  d'origine si utile. C'est l'étape clé identifiée en vérification.
 - `fit_arc(points)` — ajustement algébrique de cercle (moindres carrés) sur une
   polyligne ; retourne `(cx, cy, r, a0, a1, span)` ou `None` si le résidu radial
-  dépasse une tolérance (points non circulaires). `span` = amplitude angulaire
-  couverte par l'arc.
-- `detect_doors(page, scale=300, ...)` — pour chaque polyligne :
+  relatif dépasse une tolérance (~6 %, points non circulaires). `span` =
+  amplitude angulaire couverte (via le plus grand trou angulaire).
+- `detect_doors(page, scale=300, ...)` — pour chaque sous-chemin :
   1. ajuster un cercle ;
-  2. garder si rayon réel ∈ [0,4 ; 1,1] m **et** amplitude ∈ [60° ; 120°]
-     (exclut les cercles PMR quasi complets) ;
-  3. corroborer par la présence d'une **ligne de vantail** : une polyligne
-     droite courte partant du voisinage du centre vers le voisinage d'une
-     extrémité de l'arc (rayon) ;
-  4. calculer : `hinge` = centre ; `width_m` = rayon converti en mètres ;
+  2. garder si rayon réel ∈ [0,35 ; 1,3] m **et** amplitude ∈ [60° ; 140°]
+     (exclut cercles PMR quasi complets et demi-cercles sanitaires) ;
+  3. **corroborer** : présence d'une **ligne de vantail** (segment droit ≈ rayon
+     partant du voisinage du gond vers une extrémité de l'arc) **et** gond proche
+     d'un voile (réutilise les voiles détectés) — élimine coins arrondis et arcs
+     de mobilier isolés ;
+  4. **dédupliquer** les arcs de même centre (une porte est parfois tracée en
+     plusieurs sous-chemins superposés) en regroupant par gond proche ;
+  5. calculer : `hinge` = centre ; `width_m` = rayon converti en mètres ;
      `opening` = segment gond → extrémité de l'arc côté mur (la jambe fermée,
      opposée à la pointe du vantail) ; `arc_points` = échantillon de ~12 points
      le long de l'arc pour le redessin.
 - Retourne des dicts prêts pour le JSON.
 
-Les seuils (rayon min/max, amplitude, tolérances) sont des paramètres nommés,
-avec des valeurs par défaut calibrées sur le plan de référence.
+Les seuils (rayon min/max, amplitude, tolérance de résidu, rayon de déduplication,
+distance gond↔voile) sont des paramètres nommés, avec des valeurs par défaut
+calibrées sur le plan de référence.
 
 ### 2. Contrat JSON étendu
 
@@ -121,12 +136,22 @@ superposition directe dans le viewer.
   rayon, amplitude corrects) ; `detect_doors` sur une page synthétique avec une
   porte (arc + vantail) détectée ; un **cercle complet** (rotation PMR) rejeté ;
   une petite courbe de mobilier rejetée ; un arc sans vantail rejeté.
-- Validation métier sur R+1 : nombre de portes plausible (~1 porte d'entrée +
-  1 de salle de bain par chambre) et **largeurs regroupées sur des valeurs
-  standard** (~0,73 / 0,83 / 0,93 m). Si l'écart est important, imprimer les
-  valeurs réelles et ajuster seuils/heuristique en documentant pourquoi (comme
-  fait pour la trame des voiles), sans affaiblir les tests à l'aveugle.
+- Validation métier sur R+1 : nombre de portes dans un intervalle plausible
+  (calibré en vérification à ~36 gonds distincts ; le test vérifiera un ordre de
+  grandeur, p. ex. ≥ 25, pas une valeur exacte) et **largeurs plausibles**
+  (majorité ∈ [0,6 ; 1,0] m). Si l'écart est important, imprimer les valeurs
+  réelles et ajuster seuils/heuristique en documentant pourquoi (comme fait pour
+  la trame des voiles), sans affaiblir les tests à l'aveugle.
 - Contrôle visuel dans le viewer (arcs verts alignés sur les portes du plan).
+
+### Attentes réalistes (limites assumées)
+
+La détection est **best-effort**, pas exhaustive. La vérification préalable
+montre que le style de tracé varie et que le bruit (coins arrondis, sanitaires,
+mobilier) est présent : on vise une **majorité de portes correctement détectées**
+avec **peu de faux positifs**, contrôlables à l'œil dans le viewer (case
+« Portes »). L'exhaustivité stricte et le sens d'ouverture fin sont hors
+périmètre.
 
 ## Hors périmètre (blocs suivants)
 
