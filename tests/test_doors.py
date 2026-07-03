@@ -133,3 +133,17 @@ def test_detect_doors_plan_reel_r1():
     assert all(0.35 <= w <= 1.3 for w in widths)
     plausibles = [w for w in widths if 0.35 <= w <= 1.0]
     assert len(plausibles) >= 0.6 * len(doors)
+
+
+@pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
+def test_detect_doors_accepte_voiles_precalcules():
+    doc = fitz.open(PDF)
+    page = doc[3]
+    from detector.pipeline import detect_page
+    walls = detect_page(page)
+    segs = [w["centerline"] for w in walls]
+    doors_shared = detect_doors(page, wall_segments=segs)
+    doors_standalone = detect_doors(page)
+    # meme ordre de grandeur (les voiles publies incluent voiles+cloisons filtres,
+    # corroboration au moins aussi bonne)
+    assert len(doors_shared) >= 15

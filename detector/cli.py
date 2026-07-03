@@ -6,6 +6,7 @@ from pathlib import Path
 
 import fitz
 
+from .doors import detect_doors
 from .pipeline import detect_page, page_label
 
 
@@ -43,6 +44,9 @@ def main(argv=None):
         cloisons = [w for w in walls if w["class"] == "cloison"]
         label = page_label(page)
 
+        wall_segments = [w["centerline"] for w in walls]
+        doors = detect_doors(page, scale=args.scale, wall_segments=wall_segments)
+
         # Deduplicate labels: if label already used, append page number
         if label in label_usage:
             deduplicated_label = f"{label} (p.{page.number + 1})"
@@ -54,7 +58,8 @@ def main(argv=None):
             f"page {page.number} [{deduplicated_label}] : "
             f"{len(voiles)} voiles ({sum(w['length_m'] for w in voiles):.1f} ml), "
             f"{len(cloisons)} cloisons "
-            f"({sum(w['length_m'] for w in cloisons):.1f} ml)"
+            f"({sum(w['length_m'] for w in cloisons):.1f} ml), "
+            f"{len(doors)} portes"
         )
         pages.append(
             {
@@ -64,6 +69,7 @@ def main(argv=None):
                 "height_pt": round(page.rect.height, 2),
                 "image": image_name,
                 "walls": walls,
+                "doors": doors,
             }
         )
 

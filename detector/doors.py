@@ -120,9 +120,16 @@ def _sample_arc(cx, cy, r, a0, a1, n=12):
              cy + r * math.sin(a0 + d * i / (n - 1))] for i in range(n)]
 
 
-def detect_doors(page, scale=300):
-    """Detecte les portes d'une page ; retourne des dicts prets pour le JSON."""
-    wall_segs = _wall_segments(page)
+def detect_doors(page, scale=300, wall_segments=None):
+    """Detecte les portes d'une page ; retourne des dicts prets pour le JSON.
+
+    wall_segments : liste de centerlines de voiles [[x1,y1],[x2,y2]] deja
+    calculees (ex. par le CLI a partir de detect_page) pour corroborer les
+    gonds. Si None, les voiles sont recalcules en interne (usage autonome/tests).
+    """
+    if wall_segments is None:
+        wall_segments = _wall_segments(page)
+    wall_segs = wall_segments
 
     candidates = []
     for sub in iter_subpaths(page):
