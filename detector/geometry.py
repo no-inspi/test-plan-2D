@@ -100,6 +100,45 @@ def _can_merge(a, b, angle_tol=2.0, gap_tol=2.0, thickness_ratio_tol=0.25):
     return gap <= gap_tol
 
 
+def _can_merge_lateral(a, b, angle_tol=2.0, lateral_gap_tol=0.3, min_overlap_ratio=0.5):
+    """Deux bandes paralleles cote a cote (mur dessine en hachures) ?
+
+    A la difference de `_can_merge` (bout a bout, meme axe), ce test
+    detecte des troncons paralleles decales lateralement mais qui se
+    recouvrent longitudinalement et se touchent (ou presque) par leurs
+    faces : c'est le cas des murs remplis par plusieurs bandes de hachures
+    fines plutot qu'un seul rectangle plein.
+    """
+    if _angle_diff(_angle_deg(a.centerline), _angle_deg(b.centerline)) > angle_tol:
+        return False
+    origin, u = _axis(a)
+    b_proj = sorted(_project(pt, origin, u) for pt in b.centerline)
+    b_min, b_max = b_proj[0], b_proj[1]
+    overlap = min(a.length_pt, b_max) - max(0.0, b_min)
+    if overlap < min_overlap_ratio * min(a.length_pt, b.length_pt):
+        return False
+    d = sum(_perp_dist(pt, origin, u) for pt in b.centerline) / len(b.centerline)
+    face_gap = d - (a.thickness_pt + b.thickness_pt) / 2
+    return face_gap <= lateral_gap_tol
+
+
+def _merge_two_lateral(a, b):
+    """Fusionne deux bandes paralleles : rectangle min-aire de l'union.
+
+    On passe par l'enveloppe convexe des deux contours (comme _merge_two)
+    plutot que par une simple concatenation des points : Polygon(a.polygon
+    + b.polygon) construit un anneau dont l'ordre des points peut se
+    croiser (bowtie) des qu'une des deux pieces vient elle-meme d'une
+    fusion (contour avec des points colineaires supplementaires) ; buffer(0)
+    "repare" alors silencieusement vers une forme plus petite qui ignore
+    une partie de l'union, au lieu de lever une erreur.
+    """
+    hull = MultiPoint(a.polygon + b.polygon).convex_hull
+    if hull.geom_type != "Polygon":
+        return None
+    return piece_from_points(list(hull.exterior.coords))
+
+
 def _merge_two(a, b):
     base = a if a.length_pt >= b.length_pt else b
     origin, u = _axis(base)
@@ -146,6 +185,19 @@ def merge_pieces(pieces, **kwargs):
                     current = _merge_two(current, other)
                     pieces.pop(i)
                     changed = True
+                elif _can_merge_lateral(current, other) or _can_merge_lateral(
+                    other, current
+                ):
+                    # bandes paralleles cote a cote (mur hachure) : le
+                    # rectangle min-aire de l'union donne directement la
+                    # bonne epaisseur/longueur/ligne centrale combinees
+                    merged = _merge_two_lateral(current, other)
+                    if merged is None:
+                        i += 1
+                    else:
+                        current = merged
+                        pieces.pop(i)
+                        changed = True
                 else:
                     i += 1
             result.append(current)

@@ -12,6 +12,8 @@ LEVEL_RE = re.compile(r"\b(R\+\d+|R-\d+|RDC|TN)\b")
 def page_label(page):
     """Niveau lu dans le cartouche (best-effort), sinon numero de page."""
     matches = LEVEL_RE.findall(page.get_text())
+    # "dernier match = champ du cartouche" est une heuristique non prouvee,
+    # validee uniquement sur la mise en page du cartouche de ce document.
     return matches[-1] if matches else f"Page {page.number + 1}"
 
 
@@ -31,6 +33,7 @@ def detect_page(
     merged = merge_pieces(pieces)
 
     walls = []
+    # tri decroissant => les pieces filtrees par longueur sont un suffixe => ids denses
     for index, piece in enumerate(sorted(merged, key=lambda p: -p.length_pt)):
         length_m = pt_to_m(piece.length_pt, scale)
         if length_m < min_length_m:

@@ -105,3 +105,37 @@ def test_polygone_fusionne_couvre_les_deux():
     xs = [x for x, _ in merged[0].polygon]
     assert min(xs) < 0.5
     assert max(xs) > 9.5
+
+
+def test_fusion_laterale_bandes_adjacentes():
+    # deux bandes paralleles qui se touchent = un seul mur plus epais
+    a = piece_from_points([(0, 0.0), (10, 0.0), (10, 0.5), (0, 0.5)])
+    b = piece_from_points([(0, 0.5), (10, 0.5), (10, 1.0), (0, 1.0)])
+    merged = merge_pieces([a, b])
+    assert len(merged) == 1
+    assert merged[0].thickness_pt == pytest.approx(1.0, abs=0.05)
+    assert merged[0].length_pt == pytest.approx(10.0, abs=0.1)
+
+
+def test_pas_de_fusion_laterale_murs_distants():
+    # deux murs paralleles separes par un vide d'air (2 pt entre faces)
+    a = piece_from_points([(0, 0.0), (10, 0.0), (10, 0.5), (0, 0.5)])
+    b = piece_from_points([(0, 2.5), (10, 2.5), (10, 3.0), (0, 3.0)])
+    assert len(merge_pieces([a, b])) == 2
+
+
+def test_pas_de_fusion_laterale_faible_recouvrement():
+    # chevauchement longitudinal < 50 % : pas la meme portion de mur
+    a = piece_from_points([(0, 0.0), (10, 0.0), (10, 0.5), (0, 0.5)])
+    b = piece_from_points([(8, 0.5), (18, 0.5), (18, 1.0), (8, 1.0)])
+    assert len(merge_pieces([a, b])) == 2
+
+
+def test_fusion_laterale_multi_bandes():
+    strips = [
+        piece_from_points([(0, i * 0.3), (68, i * 0.3), (68, (i + 1) * 0.3), (0, (i + 1) * 0.3)])
+        for i in range(5)
+    ]
+    merged = merge_pieces(strips)
+    assert len(merged) == 1
+    assert merged[0].thickness_pt == pytest.approx(1.5, abs=0.1)

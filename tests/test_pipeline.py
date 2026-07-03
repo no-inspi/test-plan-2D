@@ -66,21 +66,31 @@ def test_plan_reel_page_r1():
     # NOTE si cette assertion echoue : imprimer `entraxes` et ajuster le seuil,
     # l'objectif est de verifier la calibration (valeurs proches de 2.70).
     #
-    # Seuil ajuste de 10 a 8 (mesure reelle sur la page R+1) : plusieurs
-    # refends de la trame sont dessines en hachures (plusieurs bandes de
-    # remplissage gris fines et cote a cote) plutot qu'en un seul rectangle
-    # plein. `merge_pieces` (geometry.py) fusionne des troncons colineaires
-    # bout a bout, pas des bandes paralleles adjacentes : ces refends restent
-    # decoupes en fragments tres minces classes "cloison" et n'apparaissent
-    # jamais comme "voile". Le refend x=186.94 <-> x=237.96 (entraxe mesure a
-    # 5.40 m = 2x2.70 m) en est un exemple : un mur hachure existe bien au
-    # milieu (x=212.4) mais est invisible dans la liste des voiles. Les 8
-    # entraxes effectivement trouves restent a moins de 8 cm (~3 %) de
-    # 2.70 m, ce qui valide la calibration de l'echelle 1:300.
-    assert len(dans_la_trame) >= 8
+    # Seuil de nouveau a 10 (mesure reelle sur la page R+1) grace a la fusion
+    # laterale des bandes de hachures (merge_pieces / _can_merge_lateral,
+    # cf. test_fusion_laterale_* dans test_geometry.py) : les refends dessines
+    # en plusieurs bandes de remplissage gris fines cote a cote sont desormais
+    # regroupes en un seul voile epais au lieu de rester des fragments
+    # "cloison" separes. Voir test_mur_hachure_reconnu_comme_voile ci-dessous
+    # pour un exemple concret (refend x~212.4).
+    assert len(dans_la_trame) >= 10
 
 
 @pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
 def test_page_label_reel():
     doc = fitz.open(PDF)
     assert page_label(doc[3]) == "R+1"
+
+
+@pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
+def test_mur_hachure_reconnu_comme_voile():
+    # mur dessine en bandes fines cote a cote (hachures) a x ~ 212
+    doc = fitz.open(PDF)
+    walls = detect_page(doc[3])
+    voiles_hachures = [
+        w for w in walls
+        if w["class"] == "voile" and w["length_m"] > 5
+        and abs(w["centerline"][0][0] - w["centerline"][1][0]) < 1.0
+        and 205 < w["centerline"][0][0] < 220
+    ]
+    assert voiles_hachures
