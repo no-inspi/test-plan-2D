@@ -6,6 +6,7 @@ export default function App() {
   const [pageIdx, setPageIdx] = useState(0)
   const [showVoiles, setShowVoiles] = useState(true)
   const [showCloisons, setShowCloisons] = useState(false)
+  const [showDoors, setShowDoors] = useState(true)
   const [selected, setSelected] = useState(null)
   const [error, setError] = useState(false)
 
@@ -31,6 +32,7 @@ export default function App() {
   const page = data.pages[pageIdx]
   const totals = { voile: 0, cloison: 0 }
   for (const w of page.walls) totals[w.class] += w.length_m
+  const doorCount = page.doors ? page.doors.length : 0
 
   return (
     <div className="app">
@@ -69,7 +71,23 @@ export default function App() {
           />
           Cloisons
         </label>
-        {selected && (
+        <label>
+          <input
+            type="checkbox"
+            checked={showDoors}
+            onChange={e => {
+              setShowDoors(e.target.checked)
+              if (!e.target.checked && selected?.kind === 'door') setSelected(null)
+            }}
+          />
+          Portes
+        </label>
+        {selected && selected.kind === 'door' && (
+          <span className="wall-info">
+            porte — largeur {(selected.width_m * 100).toFixed(0)} cm
+          </span>
+        )}
+        {selected && selected.kind !== 'door' && (
           <span className="wall-info">
             {selected.class} — L {selected.length_m.toFixed(2)} m, ép.{' '}
             {(selected.thickness_m * 100).toFixed(0)} cm
@@ -80,12 +98,14 @@ export default function App() {
         page={page}
         showVoiles={showVoiles}
         showCloisons={showCloisons}
+        showDoors={showDoors}
         selected={selected}
         onSelect={setSelected}
       />
       <footer>
         Voiles : {totals.voile.toFixed(1)} ml — Cloisons :{' '}
         {totals.cloison.toFixed(1)} ml (échelle 1:{data.scale})
+        {' — '}Portes : {doorCount}
       </footer>
     </div>
   )

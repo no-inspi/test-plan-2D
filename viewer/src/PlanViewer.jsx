@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export default function PlanViewer({ page, showVoiles, showCloisons, selected, onSelect }) {
+export default function PlanViewer({ page, showVoiles, showCloisons, showDoors, selected, onSelect }) {
   const containerRef = useRef(null)
   const drag = useRef(null)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
@@ -97,6 +97,35 @@ export default function PlanViewer({ page, showVoiles, showCloisons, selected, o
                 onSelect(w)
               }}
             />
+          ))}
+          {showDoors && page.doors && page.doors.map(d => (
+            <g key={d.id}>
+              <polyline
+                points={d.arc_points.map(p => p.join(',')).join(' ')}
+                fill="none"
+                stroke={selected?.id === d.id ? '#f97316' : '#16a34a'}
+                strokeWidth={2 / view.k}
+                style={{ cursor: 'pointer' }}
+                onClick={e => {
+                  e.stopPropagation()
+                  onSelect({ ...d, kind: 'door' })
+                }}
+              />
+              <line
+                x1={d.opening[0][0]}
+                y1={d.opening[0][1]}
+                x2={d.opening[1][0]}
+                y2={d.opening[1][1]}
+                stroke={selected?.id === d.id ? '#f97316' : '#16a34a'}
+                strokeWidth={2 / view.k}
+                strokeLinecap="butt"
+                style={{ cursor: 'pointer' }}
+                onClick={e => {
+                  e.stopPropagation()
+                  onSelect({ ...d, kind: 'door' })
+                }}
+              />
+            </g>
           ))}
         </svg>
       </div>
