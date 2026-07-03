@@ -3,7 +3,7 @@ import math
 import fitz
 import pytest
 
-from detector.doors import fit_arc, iter_subpaths
+from detector.doors import detect_doors, fit_arc, iter_subpaths
 
 
 def _arc_points(cx, cy, r, a0, a1, n=16):
@@ -62,3 +62,57 @@ def test_ignore_souschemins_trop_courts():
     shape.finish(color=(0, 0, 0))
     shape.commit()
     assert list(iter_subpaths(page)) == []
+
+
+def _draw_arc(shape, cx, cy, r, a0, a1, n=16):
+    pts = _arc_points(cx, cy, r, a0, a1, n)
+    shape.draw_polyline(pts)
+
+
+def test_detect_doors_porte_synthetique():
+    # une porte : mur horizontal (voile) + arc de rayon ~0.8 m dont le gond
+    # touche le mur. 0.8 m = 7.56 pt ; gond a (100, 100) sur le mur.
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=300)
+    shape = page.new_shape()
+    # voile : bande grise horizontale a y=100
+    shape.draw_rect(fitz.Rect(40, 99, 200, 101))
+    shape.finish(fill=(0.5, 0.5, 0.5), color=None)
+    # arc de battement (quart de cercle) au gond (100, 100)
+    _draw_arc(shape, 100, 100, 7.56, 0, math.pi / 2)
+    shape.finish(color=(0, 0, 0), width=0.5)
+    # ligne de vantail (rayon du gond vers l'extremite ouverte)
+    shape.draw_line((100, 100), (107.56, 100))
+    shape.finish(color=(0, 0, 0), width=0.5)
+    shape.commit()
+
+    doors = detect_doors(page)
+    assert len(doors) == 1
+    d = doors[0]
+    assert d["width_m"] == pytest.approx(0.8, abs=0.1)
+    assert d["hinge"] == pytest.approx([100, 100], abs=1.5)
+    assert set(d) == {"id", "hinge", "width_m", "opening", "arc_points"}
+    assert len(d["arc_points"]) >= 6
+    assert len(d["opening"]) == 2
+
+
+def test_detect_doors_rejette_cercle_complet_loin_des_murs():
+    # cercle PMR complet, sans mur a proximite : pas une porte
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=300)
+    shape = page.new_shape()
+    _draw_arc(shape, 150, 150, 7, 0, 2 * math.pi * 0.98, n=24)
+    shape.finish(color=(0, 0, 0), width=0.5)
+    shape.commit()
+    assert detect_doors(page) == []
+
+
+def test_detect_doors_rejette_arc_sans_mur():
+    # arc au bon profil mais loin de tout voile (mobilier isole)
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=300)
+    shape = page.new_shape()
+    _draw_arc(shape, 150, 150, 7.56, 0, math.pi / 2)
+    shape.finish(color=(0, 0, 0), width=0.5)
+    shape.commit()
+    assert detect_doors(page) == []
