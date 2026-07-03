@@ -13,6 +13,7 @@ class WallPiece:
     thickness_pt: float
     length_pt: float
     polygon: list          # contour [(x, y), ...] en points PDF
+    from_strips: bool = False  # issu d'une fusion laterale de bandes fines
 
 
 def _midpoint(p, q):
@@ -100,7 +101,14 @@ def _can_merge(a, b, angle_tol=2.0, gap_tol=2.0, thickness_ratio_tol=0.25):
     return gap <= gap_tol
 
 
-def _can_merge_lateral(a, b, angle_tol=2.0, lateral_gap_tol=0.3, min_overlap_ratio=0.5):
+def _can_merge_lateral(
+    a,
+    b,
+    angle_tol=2.0,
+    lateral_gap_tol=0.3,
+    min_overlap_ratio=0.75,
+    strip_max_thickness=1.0,
+):
     """Deux bandes paralleles cote a cote (mur dessine en hachures) ?
 
     A la difference de `_can_merge` (bout a bout, meme axe), ce test
@@ -108,7 +116,23 @@ def _can_merge_lateral(a, b, angle_tol=2.0, lateral_gap_tol=0.3, min_overlap_rat
     recouvrent longitudinalement et se touchent (ou presque) par leurs
     faces : c'est le cas des murs remplis par plusieurs bandes de hachures
     fines plutot qu'un seul rectangle plein.
+
+    Garde-fous :
+    - chaque cote doit etre "bande" : soit assez fin (<= strip_max_thickness,
+      1 pt ~ 0.105 m a 1:300 ; les hachures observees font <= 0.76 pt, les
+      voiles pleins >= 1.23 pt), soit lui-meme un agregat de bandes
+      (from_strips). Une piece epaisse dessinee d'un bloc ne participe
+      JAMAIS a une fusion laterale : une cloison fine accolee a un voile
+      plein reste un mur distinct.
+    - min_overlap_ratio=0.75 : les bandes de hachures d'un meme mur sont
+      quasi co-etendues ; des pieces decalees (ex. 50 % de recouvrement)
+      sont des murs differents, et l'enveloppe convexe de leur union
+      surestimerait longueur et epaisseur.
     """
+    if not (a.thickness_pt <= strip_max_thickness or a.from_strips):
+        return False
+    if not (b.thickness_pt <= strip_max_thickness or b.from_strips):
+        return False
     if _angle_diff(_angle_deg(a.centerline), _angle_deg(b.centerline)) > angle_tol:
         return False
     origin, u = _axis(a)
@@ -132,11 +156,18 @@ def _merge_two_lateral(a, b):
     fusion (contour avec des points colineaires supplementaires) ; buffer(0)
     "repare" alors silencieusement vers une forme plus petite qui ignore
     une partie de l'union, au lieu de lever une erreur.
+
+    L'enveloppe convexe surestime l'emprise pour des pieces non
+    co-etendues, d'ou l'exigence de recouvrement a 0.75 dans
+    _can_merge_lateral.
     """
     hull = MultiPoint(a.polygon + b.polygon).convex_hull
     if hull.geom_type != "Polygon":
         return None
-    return piece_from_points(list(hull.exterior.coords))
+    piece = piece_from_points(list(hull.exterior.coords))
+    if piece is not None:
+        piece.from_strips = True
+    return piece
 
 
 def _merge_two(a, b):
@@ -161,6 +192,7 @@ def _merge_two(a, b):
         thickness_pt=thickness,
         length_pt=math.dist(p1, p2),
         polygon=outline,
+        from_strips=a.from_strips or b.from_strips,
     )
 
 

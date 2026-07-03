@@ -84,7 +84,10 @@ def test_page_label_reel():
 
 @pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
 def test_mur_hachure_reconnu_comme_voile():
-    # mur dessine en bandes fines cote a cote (hachures) a x ~ 212
+    # mur dessine en bandes fines cote a cote (hachures) a x ~ 212 :
+    # exactement 2 voiles (le refend est coupe par une ouverture de ~3.7 m
+    # entre y=405 et y=441), chacun d'epaisseur realiste (pas un agregat
+    # gonfle par une fausse fusion laterale)
     doc = fitz.open(PDF)
     walls = detect_page(doc[3])
     voiles_hachures = [
@@ -93,4 +96,16 @@ def test_mur_hachure_reconnu_comme_voile():
         and abs(w["centerline"][0][0] - w["centerline"][1][0]) < 1.0
         and 205 < w["centerline"][0][0] < 220
     ]
-    assert voiles_hachures
+    assert len(voiles_hachures) == 2
+    for w in voiles_hachures:
+        assert 0.13 <= w["thickness_m"] <= 0.30
+
+
+@pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
+def test_aucun_mur_plus_epais_que_max():
+    # le re-filtre post-fusion garantit qu'aucun agregat ne depasse
+    # l'epaisseur max d'un mur reel (0.60 m par defaut)
+    doc = fitz.open(PDF)
+    walls = detect_page(doc[3])
+    assert walls
+    assert all(w["thickness_m"] <= 0.60 for w in walls)

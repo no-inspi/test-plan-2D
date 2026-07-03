@@ -31,6 +31,11 @@ def detect_page(
         p for p in pieces if pt_to_m(p.thickness_pt, scale) <= max_thickness_m
     ]
     merged = merge_pieces(pieces)
+    # re-filtre apres fusion : un agregat de bandes qui depasserait
+    # l'epaisseur max d'un mur reel est une fausse fusion, pas un mur
+    merged = [
+        p for p in merged if pt_to_m(p.thickness_pt, scale) <= max_thickness_m
+    ]
 
     walls = []
     # tri decroissant => les pieces filtrees par longueur sont un suffixe => ids denses

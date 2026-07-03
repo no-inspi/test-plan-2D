@@ -125,9 +125,25 @@ def test_pas_de_fusion_laterale_murs_distants():
 
 
 def test_pas_de_fusion_laterale_faible_recouvrement():
-    # chevauchement longitudinal < 50 % : pas la meme portion de mur
+    # chevauchement longitudinal tres faible (20 %) : pas la meme portion de mur
     a = piece_from_points([(0, 0.0), (10, 0.0), (10, 0.5), (0, 0.5)])
     b = piece_from_points([(8, 0.5), (18, 0.5), (18, 1.0), (8, 1.0)])
+    assert len(merge_pieces([a, b])) == 2
+
+
+def test_pas_de_fusion_laterale_voile_plein_et_cloison_accolee():
+    # un voile plein (dessine d'un bloc, epais) et une cloison fine collee
+    # contre sa face : deux murs distincts, pas des hachures d'un meme mur
+    voile = piece_from_points([(0, 0.0), (10, 0.0), (10, 1.6), (0, 1.6)])
+    cloison = piece_from_points([(0, 1.6), (10, 1.6), (10, 2.3), (0, 2.3)])
+    assert len(merge_pieces([voile, cloison])) == 2
+
+
+def test_pas_de_fusion_laterale_bandes_decalees():
+    # bandes decalees de 50 % : pas co-etendues, donc pas le meme mur
+    # (l'enveloppe convexe donnerait un faux mur 15 x 1.0)
+    a = piece_from_points([(0, 0.0), (10, 0.0), (10, 0.5), (0, 0.5)])
+    b = piece_from_points([(5, 0.5), (15, 0.5), (15, 1.0), (5, 1.0)])
     assert len(merge_pieces([a, b])) == 2
 
 
