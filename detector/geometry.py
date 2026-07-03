@@ -1,6 +1,7 @@
 """Geometrie des murs : rectangle oriente minimal, ligne centrale, fusion."""
 
 import math
+import warnings
 from dataclasses import dataclass
 
 from shapely.geometry import MultiPoint, Polygon
@@ -34,7 +35,11 @@ def piece_from_points(points):
         poly = max(poly.geoms, key=lambda g: g.area)
     if poly.geom_type != "Polygon" or poly.area < 1e-9:
         return None
-    rect = poly.minimum_rotated_rectangle
+    with warnings.catch_warnings():
+        # shapely emet un RuntimeWarning inoffensif pour les rectangles
+        # alignes sur les axes (division par zero dans oriented_envelope)
+        warnings.simplefilter("ignore", RuntimeWarning)
+        rect = poly.minimum_rotated_rectangle
     if rect.geom_type != "Polygon":
         return None
     c = list(rect.exterior.coords)[:4]
