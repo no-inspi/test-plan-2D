@@ -1,0 +1,33 @@
+* { margin: 0; box-sizing: border-box; }
+body { font-family: system-ui, sans-serif; font-size: 14px; }
+
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+header, footer {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f1f5f9;
+  flex-wrap: wrap;
+}
+header h1 { font-size: 14px; margin-right: auto; font-weight: 600; }
+label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+
+.viewer {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  background: #e2e8f0;
+  touch-action: none;
+  cursor: grab;
+}
+.viewer:active { cursor: grabbing; }
+
+.canvas { position: absolute; transform-origin: 0 0; }
+.canvas img { display: block; user-select: none; background: white; }
+.canvas svg { position: absolute; inset: 0; }
+
+footer { font-weight: 600; }
+.wall-info { color: #1d4ed8; font-weight: 600; }
+.loading { padding: 24px; }
