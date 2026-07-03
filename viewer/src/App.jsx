@@ -7,13 +7,25 @@ export default function App() {
   const [showVoiles, setShowVoiles] = useState(true)
   const [showCloisons, setShowCloisons] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [error, setError] = useState(false)
 
   useEffect(() => {
     fetch('/data/walls.json')
-      .then(r => r.json())
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.json()
+      })
       .then(setData)
+      .catch(() => setError(true))
   }, [])
 
+  if (error)
+    return (
+      <p className="loading">
+        Données introuvables. Générez-les avec : .venv/bin/python -m detector
+        LGS_LA_ARC_BAT_B4_PLN_TN_260616.pdf -o viewer/public/data
+      </p>
+    )
   if (!data) return <p className="loading">Chargement…</p>
 
   const page = data.pages[pageIdx]
@@ -39,7 +51,10 @@ export default function App() {
           <input
             type="checkbox"
             checked={showVoiles}
-            onChange={e => setShowVoiles(e.target.checked)}
+            onChange={e => {
+              setShowVoiles(e.target.checked)
+              if (!e.target.checked && selected?.class === 'voile') setSelected(null)
+            }}
           />
           Voiles
         </label>
@@ -47,7 +62,10 @@ export default function App() {
           <input
             type="checkbox"
             checked={showCloisons}
-            onChange={e => setShowCloisons(e.target.checked)}
+            onChange={e => {
+              setShowCloisons(e.target.checked)
+              if (!e.target.checked && selected?.class === 'cloison') setSelected(null)
+            }}
           />
           Cloisons
         </label>

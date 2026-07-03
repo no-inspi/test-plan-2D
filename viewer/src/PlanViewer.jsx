@@ -38,14 +38,21 @@ export default function PlanViewer({ page, showVoiles, showCloisons, selected, o
       ref={containerRef}
       className="viewer"
       onPointerDown={e => {
-        drag.current = { x: e.clientX, y: e.clientY }
-        e.currentTarget.setPointerCapture(e.pointerId)
+        // ne pas capturer tout de suite : setPointerCapture retargette le
+        // click vers le conteneur et les onClick des <line> ne partent jamais.
+        drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, captured: false }
       }}
       onPointerMove={e => {
         if (!drag.current) return
         const dx = e.clientX - drag.current.x
         const dy = e.clientY - drag.current.y
-        drag.current = { x: e.clientX, y: e.clientY }
+        if (!drag.current.captured) {
+          if (Math.abs(dx) + Math.abs(dy) <= 3) return
+          e.currentTarget.setPointerCapture(drag.current.id)
+          drag.current.captured = true
+        }
+        drag.current.x = e.clientX
+        drag.current.y = e.clientY
         setView(v => ({ ...v, x: v.x + dx, y: v.y + dy }))
       }}
       onPointerUp={() => {
