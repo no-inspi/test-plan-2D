@@ -1,9 +1,12 @@
 import math
+from pathlib import Path
 
 import fitz
 import pytest
 
 from detector.doors import detect_doors, fit_arc, iter_subpaths
+
+PDF = Path(__file__).resolve().parents[1] / "LGS_LA_ARC_BAT_B4_PLN_TN_260616.pdf"
 
 
 def _arc_points(cx, cy, r, a0, a1, n=16):
@@ -116,3 +119,17 @@ def test_detect_doors_rejette_arc_sans_mur():
     shape.finish(color=(0, 0, 0), width=0.5)
     shape.commit()
     assert detect_doors(page) == []
+
+
+@pytest.mark.skipif(not PDF.exists(), reason="plan d'exemple absent")
+def test_detect_doors_plan_reel_r1():
+    doc = fitz.open(PDF)
+    doors = detect_doors(doc[3])  # R+1
+    # Ordre de grandeur calibre en verification (~21 gonds distincts).
+    # NOTE si echec : imprimer len(doors) et les largeurs, comprendre avant
+    # d'ajuster (best-effort, pas exhaustif — cf. spec).
+    assert len(doors) >= 15
+    widths = [d["width_m"] for d in doors]
+    assert all(0.35 <= w <= 1.3 for w in widths)
+    plausibles = [w for w in widths if 0.35 <= w <= 1.0]
+    assert len(plausibles) >= 0.6 * len(doors)
