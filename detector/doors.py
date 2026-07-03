@@ -16,34 +16,19 @@ def iter_subpaths(page):
     for drawing in page.get_drawings():
         current = []
         for item in drawing["items"]:
-            if item[0] == "l":
-                p = (item[1].x, item[1].y)
-                q = (item[2].x, item[2].y)
-                if current and math.isclose(current[-1][0], p[0], abs_tol=1e-6) and \
-                        math.isclose(current[-1][1], p[1], abs_tol=1e-6):
-                    current.append(q)
-                else:
-                    if len(current) >= MIN_SUBPATH_POINTS:
-                        yield current
-                    current = [p, q]
-            elif item[0] == "re":
-                # Handle rectangle (can occur when fitz optimizes closed paths)
+            if item[0] != "l":
                 if len(current) >= MIN_SUBPATH_POINTS:
                     yield current
-                rect = item[1]
-                # Extract corners as a subpath: bottom-left, bottom-right, top-right, top-left
-                corners = [
-                    (rect.x0, rect.y0),
-                    (rect.x1, rect.y0),
-                    (rect.x1, rect.y1),
-                    (rect.x0, rect.y1),
-                ]
-                if len(corners) >= MIN_SUBPATH_POINTS:
-                    yield corners
                 current = []
+                continue
+            p = (item[1].x, item[1].y)
+            q = (item[2].x, item[2].y)
+            if current and math.isclose(current[-1][0], p[0], abs_tol=1e-6) and \
+                    math.isclose(current[-1][1], p[1], abs_tol=1e-6):
+                current.append(q)
             else:
                 if len(current) >= MIN_SUBPATH_POINTS:
                     yield current
-                current = []
+                current = [p, q]
         if len(current) >= MIN_SUBPATH_POINTS:
             yield current

@@ -8,8 +8,8 @@ def test_decoupe_deux_souschemins():
     doc = fitz.open()
     page = doc.new_page(width=200, height=200)
     shape = page.new_shape()
-    shape.draw_polyline([(10, 10), (20, 10), (20, 20), (10, 20)])
-    shape.draw_polyline([(50, 50), (60, 50), (60, 60), (50, 60)])
+    shape.draw_polyline([(10, 10), (20, 10), (15, 20), (10, 15)])
+    shape.draw_polyline([(50, 50), (60, 50), (55, 60), (50, 55)])
     shape.finish(color=(0, 0, 0), width=0.5)
     shape.commit()
 
