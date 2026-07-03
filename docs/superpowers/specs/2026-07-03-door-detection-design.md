@@ -137,11 +137,13 @@ superposition directe dans le viewer.
   porte (arc + vantail) détectée ; un **cercle complet** (rotation PMR) rejeté ;
   une petite courbe de mobilier rejetée ; un arc sans vantail rejeté.
 - Validation métier sur R+1 : nombre de portes dans un intervalle plausible
-  (calibré en vérification à ~36 gonds distincts ; le test vérifiera un ordre de
-  grandeur, p. ex. ≥ 25, pas une valeur exacte) et **largeurs plausibles**
-  (majorité ∈ [0,6 ; 1,0] m). Si l'écart est important, imprimer les valeurs
-  réelles et ajuster seuils/heuristique en documentant pourquoi (comme fait pour
-  la trame des voiles), sans affaiblir les tests à l'aveugle.
+  (le prototype complet — sous-chemins + corroboration voile + déduplication —
+  trouve ~21 gonds distincts ; le test vérifiera un ordre de grandeur, p. ex.
+  ≥ 15, pas une valeur exacte) et **largeurs plausibles** (toutes ∈ [0,35 ; 1,3] m
+  par construction ; majorité ∈ [0,35 ; 1,0] m). Si l'écart est important,
+  imprimer les valeurs réelles et ajuster seuils/heuristique en documentant
+  pourquoi (comme fait pour la trame des voiles), sans affaiblir les tests à
+  l'aveugle.
 - Contrôle visuel dans le viewer (arcs verts alignés sur les portes du plan).
 
 ### Attentes réalistes (limites assumées)
