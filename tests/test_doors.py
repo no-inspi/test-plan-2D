@@ -1,6 +1,40 @@
-import fitz
+import math
 
-from detector.doors import iter_subpaths
+import fitz
+import pytest
+
+from detector.doors import fit_arc, iter_subpaths
+
+
+def _arc_points(cx, cy, r, a0, a1, n=16):
+    return [
+        (cx + r * math.cos(a0 + (a1 - a0) * i / (n - 1)),
+         cy + r * math.sin(a0 + (a1 - a0) * i / (n - 1)))
+        for i in range(n)
+    ]
+
+
+def test_fit_arc_quart_de_cercle():
+    pts = _arc_points(100, 100, 8, 0, math.pi / 2)
+    res = fit_arc(pts)
+    assert res is not None
+    cx, cy, r, a0, a1, span = res
+    assert cx == pytest.approx(100, abs=0.1)
+    assert cy == pytest.approx(100, abs=0.1)
+    assert r == pytest.approx(8, abs=0.1)
+    assert span == pytest.approx(90, abs=5)
+
+
+def test_fit_arc_cercle_complet_grande_amplitude():
+    pts = _arc_points(50, 50, 5, 0, 2 * math.pi * 0.97, n=24)
+    res = fit_arc(pts)
+    assert res is not None
+    assert res[5] > 300  # span en degres : quasi complet
+
+
+def test_fit_arc_rejette_ligne_droite():
+    pts = [(0, 0), (5, 0.01), (10, 0), (15, 0.01), (20, 0)]
+    assert fit_arc(pts) is None
 
 
 def test_decoupe_deux_souschemins():
