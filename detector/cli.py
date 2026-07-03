@@ -30,6 +30,7 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(args.pdf)
     pages = []
+    label_usage = {}  # Track label usage to deduplicate
     for page in doc:
         image_name = f"page_{page.number}.png"
         pixmap = page.get_pixmap(matrix=fitz.Matrix(args.zoom, args.zoom))
@@ -41,8 +42,16 @@ def main(argv=None):
         voiles = [w for w in walls if w["class"] == "voile"]
         cloisons = [w for w in walls if w["class"] == "cloison"]
         label = page_label(page)
+
+        # Deduplicate labels: if label already used, append page number
+        if label in label_usage:
+            deduplicated_label = f"{label} (p.{page.number + 1})"
+        else:
+            deduplicated_label = label
+            label_usage[label] = page.number
+
         print(
-            f"page {page.number} [{label}] : "
+            f"page {page.number} [{deduplicated_label}] : "
             f"{len(voiles)} voiles ({sum(w['length_m'] for w in voiles):.1f} ml), "
             f"{len(cloisons)} cloisons "
             f"({sum(w['length_m'] for w in cloisons):.1f} ml)"
@@ -50,7 +59,7 @@ def main(argv=None):
         pages.append(
             {
                 "num": page.number,
-                "label": label,
+                "label": deduplicated_label,
                 "width_pt": round(page.rect.width, 2),
                 "height_pt": round(page.rect.height, 2),
                 "image": image_name,

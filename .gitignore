@@ -5,3 +5,5 @@ output/
 node_modules/
 viewer/public/data/
 viewer/dist/
+*.pdf
+.playwright-mcp/
