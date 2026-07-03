@@ -59,3 +59,90 @@ def piece_from_points(points):
         length_pt=length,
         polygon=[(round(x, 2), round(y, 2)) for x, y in poly.exterior.coords],
     )
+
+
+def _angle_deg(centerline):
+    (x1, y1), (x2, y2) = centerline
+    return math.degrees(math.atan2(y2 - y1, x2 - x1)) % 180.0
+
+
+def _angle_diff(a, b):
+    d = abs(a - b) % 180.0
+    return min(d, 180.0 - d)
+
+
+def _axis(piece):
+    """Origine + vecteur unitaire de l'axe de la piece."""
+    (x1, y1), (x2, y2) = piece.centerline
+    length = math.dist((x1, y1), (x2, y2))
+    return (x1, y1), ((x2 - x1) / length, (y2 - y1) / length)
+
+
+def _project(pt, origin, u):
+    return (pt[0] - origin[0]) * u[0] + (pt[1] - origin[1]) * u[1]
+
+
+def _perp_dist(pt, origin, u):
+    return abs(-(pt[0] - origin[0]) * u[1] + (pt[1] - origin[1]) * u[0])
+
+
+def _can_merge(a, b, angle_tol=2.0, gap_tol=2.0, thickness_ratio_tol=0.25):
+    if _angle_diff(_angle_deg(a.centerline), _angle_deg(b.centerline)) > angle_tol:
+        return False
+    t_max = max(a.thickness_pt, b.thickness_pt)
+    if abs(a.thickness_pt - b.thickness_pt) / t_max > thickness_ratio_tol:
+        return False
+    origin, u = _axis(a)
+    if any(_perp_dist(pt, origin, u) > 0.75 * t_max for pt in b.centerline):
+        return False
+    b_proj = sorted(_project(pt, origin, u) for pt in b.centerline)
+    gap = max(b_proj[0] - a.length_pt, -b_proj[1])
+    return gap <= gap_tol
+
+
+def _merge_two(a, b):
+    base = a if a.length_pt >= b.length_pt else b
+    origin, u = _axis(base)
+    ts = [_project(pt, origin, u) for pt in (*a.centerline, *b.centerline)]
+    t_min, t_max = min(ts), max(ts)
+    p1 = (origin[0] + u[0] * t_min, origin[1] + u[1] * t_min)
+    p2 = (origin[0] + u[0] * t_max, origin[1] + u[1] * t_max)
+    total = a.length_pt + b.length_pt
+    thickness = (a.thickness_pt * a.length_pt + b.thickness_pt * b.length_pt) / total
+    hull = MultiPoint(a.polygon + b.polygon).convex_hull
+    outline = (
+        [(round(x, 2), round(y, 2)) for x, y in hull.exterior.coords]
+        if hull.geom_type == "Polygon"
+        else list(a.polygon)
+    )
+    return WallPiece(
+        centerline=(p1, p2),
+        thickness_pt=thickness,
+        length_pt=math.dist(p1, p2),
+        polygon=outline,
+    )
+
+
+def merge_pieces(pieces, **kwargs):
+    """Fusionne iterativement les troncons colineaires contigus."""
+    pieces = list(pieces)
+    changed = True
+    while changed:
+        changed = False
+        result = []
+        while pieces:
+            current = pieces.pop()
+            i = 0
+            while i < len(pieces):
+                other = pieces[i]
+                if _can_merge(current, other, **kwargs) or _can_merge(
+                    other, current, **kwargs
+                ):
+                    current = _merge_two(current, other)
+                    pieces.pop(i)
+                    changed = True
+                else:
+                    i += 1
+            result.append(current)
+        pieces = result
+    return pieces
