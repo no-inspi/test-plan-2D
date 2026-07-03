@@ -4,7 +4,7 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from shapely.geometry import MultiPoint, Polygon
+from shapely.geometry import LineString, MultiPoint, Polygon
 
 
 @dataclass
@@ -110,11 +110,13 @@ def _merge_two(a, b):
     total = a.length_pt + b.length_pt
     thickness = (a.thickness_pt * a.length_pt + b.thickness_pt * b.length_pt) / total
     hull = MultiPoint(a.polygon + b.polygon).convex_hull
-    outline = (
-        [(round(x, 2), round(y, 2)) for x, y in hull.exterior.coords]
-        if hull.geom_type == "Polygon"
-        else list(a.polygon)
-    )
+    if hull.geom_type != "Polygon":
+        # hull degenere (pieces filiformes) : on reconstruit le contour
+        # depuis la ligne centrale fusionnee pour couvrir les deux troncons
+        hull = LineString([p1, p2]).buffer(
+            max(thickness / 2, 1e-6), cap_style="flat"
+        )
+    outline = [(round(x, 2), round(y, 2)) for x, y in hull.exterior.coords]
     return WallPiece(
         centerline=(p1, p2),
         thickness_pt=thickness,
@@ -135,6 +137,9 @@ def merge_pieces(pieces, **kwargs):
             i = 0
             while i < len(pieces):
                 other = pieces[i]
+                # _can_merge est asymetrique (tolerances ancrees sur la piece
+                # de reference) : le OR permet a un long mur d'absorber de
+                # petits fragments quel que soit le sens du test
                 if _can_merge(current, other, **kwargs) or _can_merge(
                     other, current, **kwargs
                 ):

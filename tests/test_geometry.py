@@ -90,3 +90,18 @@ def test_fusion_en_chaine():
     merged = merge_pieces([_seg(0, 3), _seg(3.2, 6), _seg(6.2, 9)])
     assert len(merged) == 1
     assert merged[0].length_pt == pytest.approx(9.0, abs=0.1)
+
+
+def test_pas_de_fusion_epaisseurs_differentes():
+    # epaisseurs 1.0 et 2.0 : ecart de 50 % > 25 %, pas de fusion
+    merged = merge_pieces([_seg(0, 5, t=1.0), _seg(5.2, 10, t=2.0)])
+    assert len(merged) == 2
+
+
+def test_polygone_fusionne_couvre_les_deux():
+    # le polygone fusionne doit couvrir l'emprise des deux troncons
+    merged = merge_pieces([_seg(0, 5), _seg(5.5, 10)])
+    assert len(merged) == 1
+    xs = [x for x, _ in merged[0].polygon]
+    assert min(xs) < 0.5
+    assert max(xs) > 9.5
