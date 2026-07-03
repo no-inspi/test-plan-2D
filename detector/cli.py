@@ -24,6 +24,9 @@ def main(argv=None):
                         help="resolution des PNG de fond")
     args = parser.parse_args(argv)
 
+    if not args.pdf.is_file():
+        parser.error(f"fichier introuvable : {args.pdf}")
+
     args.output.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(args.pdf)
     pages = []
