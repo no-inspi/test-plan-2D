@@ -43,3 +43,21 @@ def test_extract_writes_viewer_json(tmp_path):
     assert data["pages"][0]["walls"]  # au moins un voile
     classes = {m["class"] for m in data["pages"][0]["markers"]}
     assert "porte" in classes
+
+
+def test_extract_with_layers_renders_png(tmp_path):
+    dxf = tmp_path / "plan.dxf"
+    _write_dxf(dxf)
+    out = tmp_path / "data"
+    ruleset_path = tmp_path / "rules.json"
+    ruleset_path.write_text(json.dumps({
+        "version": 0, "project": "T",
+        "rules": [
+            {"class": "porte", "discriminant": "block_name", "patterns": ["P_*"], "source": "manual"},
+            {"class": "voile", "discriminant": "layer", "patterns": ["A-MUR*"],
+             "params": {"min_thickness_m": 0.13, "max_thickness_m": 0.60}, "source": "manual"},
+        ],
+    }))
+    main(["extract", str(dxf), "-o", str(out), "--ruleset", str(ruleset_path),
+          "--layers", "A-MUR-EXT"])
+    assert (out / "model.png").is_file()

@@ -54,7 +54,10 @@ def _cmd_extract(args):
     if args.no_png:
         width_px, height_px = 2000, 2000
     else:
-        width_px, height_px = render_png(msp, box, args.output / image)
+        keep_layers = ([s.strip() for s in args.layers.split(",")]
+                       if args.layers else None)
+        width_px, height_px = render_png(msp, box, args.output / image,
+                                         layers=keep_layers)
 
     page = build_page_json(0, "Model space", image, width_px, height_px,
                            box, walls, markers)
@@ -92,6 +95,8 @@ def main(argv=None):
                      help="metres par unite de dessin (force les unites)")
     ext.add_argument("--no-png", action="store_true",
                      help="ne pas rendre le PNG (tests / debug)")
+    ext.add_argument("--layers", type=str, default=None,
+                     help="calques a rendre dans le PNG (liste separee par des virgules ; defaut tous)")
     ext.set_defaults(func=_cmd_extract)
 
     args = parser.parse_args(argv)
