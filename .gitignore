@@ -9,3 +9,4 @@ viewer/dist/
 .playwright-mcp/
 *.dwg
 *.dxf
+.superpowers/
