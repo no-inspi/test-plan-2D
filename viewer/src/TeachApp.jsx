@@ -9,6 +9,8 @@ export default function TeachApp() {
   const [zoneId, setZoneId] = useState(null)
   const [entities, setEntities] = useState([])
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
+  const [drawing, setDrawing] = useState(false)
+  const [rect, setRect] = useState(null)  // {x0,y0,x1,y1} en coordonnées écran
   const stageRef = useRef(null)
 
   // charge le projet au démarrage
@@ -42,6 +44,9 @@ export default function TeachApp() {
   // transforme un point modèle -> écran (Y inversé)
   const toScreen = ([x, y]) => [x * view.k + view.x, -y * view.k + view.y]
 
+  // transforme un point écran -> modèle (inverse de toScreen)
+  const toModel = (sx, sy) => [(sx - view.x) / view.k, -(sy - view.y) / view.k]
+
   function onWheel(e) {
     e.evt.preventDefault()
     const scaleBy = e.evt.deltaY < 0 ? 1.15 : 1 / 1.15
@@ -63,6 +68,9 @@ export default function TeachApp() {
           {project.zones.length === 0 && <option value="">(aucune zone)</option>}
           {project.zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
         </select>
+        <button onClick={() => setDrawing(d => !d)}>
+          {drawing ? 'Annuler' : '+ Nouvelle zone'}
+        </button>
         <span style={{ color: '#888' }}>{entities.length} entités</span>
       </header>
       <Stage
@@ -70,8 +78,34 @@ export default function TeachApp() {
         width={WIDTH()}
         height={HEIGHT()}
         onWheel={onWheel}
-        draggable
+        draggable={!drawing}
         onDragEnd={e => setView(v => ({ ...v, x: e.target.x() + v.x, y: e.target.y() + v.y }))}
+        onMouseDown={e => {
+          if (!drawing) return
+          const p = e.target.getStage().getPointerPosition()
+          setRect({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })
+        }}
+        onMouseMove={e => {
+          if (!drawing || !rect) return
+          const p = e.target.getStage().getPointerPosition()
+          setRect(r => ({ ...r, x1: p.x, y1: p.y }))
+        }}
+        onMouseUp={async () => {
+          if (!drawing || !rect) return
+          const [mx0, my0] = toModel(rect.x0, rect.y0)
+          const [mx1, my1] = toModel(rect.x1, rect.y1)
+          const bbox = [Math.min(mx0, mx1), Math.min(my0, my1),
+                        Math.max(mx0, mx1), Math.max(my0, my1)]
+          const name = window.prompt('Nom de la zone (ex. R+1) :')
+          setDrawing(false); setRect(null)
+          if (!name) return
+          const res = await fetch('/api/zones', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, bbox }),
+          }).then(r => r.json())
+          const proj = await fetch('/api/project').then(r => r.json())
+          setProject(proj); setZoneId(res.id)
+        }}
       >
         <Layer listening={false}>
           {entities.map(e => (
@@ -83,6 +117,15 @@ export default function TeachApp() {
               closed={e.kind === 'hatch'}
             />
           ))}
+          {rect && (
+            <Line
+              points={[rect.x0, rect.y0, rect.x1, rect.y0, rect.x1, rect.y1, rect.x0, rect.y1]}
+              closed
+              stroke="#1d4ed8"
+              strokeWidth={2}
+              dash={[6, 4]}
+            />
+          )}
         </Layer>
       </Stage>
     </div>
