@@ -95,10 +95,20 @@ def _classify(thickness_m, ruleset):
 
 
 def _thickness_bounds(ruleset):
-    for r in rules_for(ruleset, "layer", class_names=["voile"]):
-        return (r.params.get("min_thickness_m", 0.05) * 0.4,  # tolerance basse
-                r.params.get("max_thickness_m", 0.60))
-    return (0.02, 0.60)
+    """Plage d'ecart perp admissible : borne basse = min des planchers
+    declares (voile*0.4 et/ou min cloison), borne haute = max voile."""
+    voiles = rules_for(ruleset, "layer", class_names=["voile"])
+    cloisons = rules_for(ruleset, "layer", class_names=["cloison"])
+    floors = []
+    upper = 0.60
+    if voiles:
+        v = voiles[0]
+        floors.append(v.params.get("min_thickness_m", 0.05) * 0.4)  # tolerance basse
+        upper = v.params.get("max_thickness_m", 0.60)
+    if cloisons:
+        floors.append(cloisons[0].params.get("min_thickness_m", 0.05))
+    lower = min(floors) if floors else 0.02
+    return (lower, upper)
 
 
 def _wall_layers(ruleset):

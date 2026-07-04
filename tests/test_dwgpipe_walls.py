@@ -46,6 +46,21 @@ def test_thin_pair_is_cloison(monkeypatch):
     assert walls[0]["class"] == "cloison"
 
 
+def test_cloison_at_declared_min_thickness_is_detected():
+    doc = fx.new_doc(insunits=6)
+    msp = doc.modelspace()
+    # epaisseur pile au min cloison declare (0.05), sous le plancher voile*0.4
+    fx.add_wall_pair(msp, "A-MUR-INT", (0, 0), (3, 0), thickness=0.05)
+    rs = Ruleset(version=0, project="T", rules=[
+        Rule("voile", "layer", ["A-MUR*"],
+             {"min_thickness_m": 0.13, "max_thickness_m": 0.60}, "manual"),
+        Rule("cloison", "layer", ["A-MUR*"], {"min_thickness_m": 0.05}, "manual"),
+    ])
+    walls = extract_walls(msp, rs, unit_scale=1.0)
+    assert len(walls) == 1
+    assert walls[0]["class"] == "cloison"
+
+
 def test_far_apart_lines_not_paired():
     doc = fx.new_doc(insunits=6)
     msp = doc.modelspace()
