@@ -67,10 +67,11 @@ def _geom_for(points, kind):
 
 
 class Workspace:
-    def __init__(self, records, geoms):
+    def __init__(self, records, geoms, missing_xrefs=None):
         self._records = records
         self._geoms = geoms
         self._tree = STRtree(geoms) if geoms else None
+        self.missing_xrefs = list(missing_xrefs) if missing_xrefs else []
 
     def bounds(self):
         xs0 = min(r.bbox[0] for r in self._records)
@@ -147,16 +148,20 @@ class Workspace:
 
         mains = [src for src in candidates if src.resolve() not in targets]
 
+        missing_xrefs = []
         for src in mains:
             doc = docs[src]
             xref_names = set(_xref._xref_blocks(doc).keys())
             for e in doc.modelspace():
                 for drawable in _iter_drawable(e, xref_names):
                     add(drawable, "main")
-            extra, _missing = resolve_xrefs(doc, folder, convert_fn)
+            extra, missing = resolve_xrefs(doc, folder, convert_fn)
+            for name in missing:
+                if name not in missing_xrefs:
+                    missing_xrefs.append(name)
             for e in extra:
                 add(e, getattr(e, "source_tag", "xref"))
 
         if not records:
             raise ValueError("aucune entité géométrique dans le dossier")
-        return cls(records, geoms)
+        return cls(records, geoms, missing_xrefs=missing_xrefs)

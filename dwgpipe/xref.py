@@ -55,22 +55,40 @@ def resolve_xrefs(doc, folder, convert_fn):
     convert_fn(src_path, dest_dir) -> chemin DXF exploitable (pour les DWG).
     Les entités retournées sont des copies transformées ; chacune porte
     entity.source_tag = "xref:<nom>" (attribut Python, pas DXF).
+
+    Le chargement (convert_fn + ezdxf.readfile) de chaque fichier référencé
+    n'est fait qu'une fois par nom d'xref, même si le bloc est inséré
+    plusieurs fois : le sous-document chargé est mis en cache et réutilisé,
+    chaque INSERT appliquant ensuite sa propre transformation à une copie
+    fraîche des entités.
     """
     folder = Path(folder)
     xref_map = _xref_blocks(doc)
     entities = []
     missing = []
+    sub_docs = {}  # nom -> sous-document chargé, ou None si introuvable
+
+    def _load(name):
+        if name in sub_docs:
+            return sub_docs[name]
+        f = _find_file(folder, xref_map[name], name)
+        if f is None:
+            sub_docs[name] = None
+            return None
+        dxf_path = convert_fn(f, folder) if f.suffix.lower() == ".dwg" else f
+        sub = ezdxf.readfile(str(dxf_path))
+        sub_docs[name] = sub
+        return sub
+
     for insert in doc.modelspace().query("INSERT"):
         name = insert.dxf.name
         if name not in xref_map:
             continue
-        f = _find_file(folder, xref_map[name], name)
-        if f is None:
+        sub = _load(name)
+        if sub is None:
             if name not in missing:
                 missing.append(name)
             continue
-        dxf_path = convert_fn(f, folder) if f.suffix.lower() == ".dwg" else f
-        sub = ezdxf.readfile(str(dxf_path))
         m = insert.matrix44()
         for e in sub.modelspace():
             try:

@@ -30,6 +30,10 @@ class HitIn(BaseModel):
 def create_app(folder):
     folder = Path(folder)
     workspace = Workspace.load(folder)
+    if workspace.missing_xrefs:
+        n = len(workspace.missing_xrefs)
+        names = ", ".join(workspace.missing_xrefs)
+        print(f"ATTENTION: {n} xref(s) introuvable(s): {names}")
     dwgpipe_dir = folder / ".dwgpipe"
     dwgpipe_dir.mkdir(exist_ok=True)
     project_path = dwgpipe_dir / "project.json"
@@ -45,7 +49,8 @@ def create_app(folder):
                 "taxonomy": proj.taxonomy,
                 "zones": [{"id": z.id, "name": z.name, "bbox": z.bbox}
                           for z in proj.zones],
-                "bounds": list(workspace.bounds())}
+                "bounds": list(workspace.bounds()),
+                "missing_xrefs": workspace.missing_xrefs}
 
     @app.post("/api/zones")
     def create_zone(z: ZoneIn):

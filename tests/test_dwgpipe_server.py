@@ -25,6 +25,7 @@ def test_get_project(tmp_path):
     assert body["taxonomy"][0] == "voile"
     assert body["zones"] == []
     assert len(body["bounds"]) == 4
+    assert body["missing_xrefs"] == []
 
 
 def test_create_and_list_zone(tmp_path):

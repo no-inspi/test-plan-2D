@@ -103,3 +103,22 @@ def test_bbox_query_is_exact(tmp_path):
     # Fenêtre que la ligne traverse réellement.
     hit = ws.entities_in_bbox((400, 400, 600, 600))
     assert len(hit) == 1
+
+
+# --- Remontée des xrefs manquants ------------------------------------------
+
+def test_missing_xrefs_surfaced(tmp_path):
+    """main.dxf référence un xref fantôme (fichier absent) en plus d'une
+    ligne réelle (pour que le chargement n'échoue pas) : le nom du bloc
+    fantôme doit apparaître dans ws.missing_xrefs."""
+    doc = ezdxf.new("R2018")
+    blk = doc.blocks.new("ghost")
+    blk.block.dxf.flags = 4
+    blk.block.dxf.xref_path = "ghost.dxf"
+    msp = doc.modelspace()
+    msp.add_blockref("ghost", (0, 0))
+    msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "A"})
+    doc.saveas(tmp_path / "main.dxf")
+
+    ws = Workspace.load(tmp_path)
+    assert ws.missing_xrefs == ["ghost"]
