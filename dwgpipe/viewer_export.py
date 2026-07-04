@@ -71,6 +71,28 @@ def build_page_json(num, label, image, width_px, height_px, box, walls, markers)
     }
 
 
+def features_bbox(walls, markers, margin_ratio=0.02):
+    """ModelBox englobant les centerlines des murs + positions des markers
+    (coords en unites modele), avec une marge relative. None si vide.
+
+    Sert a cadrer le rendu/overlay sur le bati extrait plutot que sur le
+    model space complet (qui peut contenir de la geometrie tres lointaine)."""
+    xs, ys = [], []
+    for w in walls:
+        for x, y in w["centerline"]:
+            xs.append(x)
+            ys.append(y)
+    for m in markers:
+        xs.append(m["x"])
+        ys.append(m["y"])
+    if not xs:
+        return None
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    mx = (xmax - xmin) * margin_ratio
+    my = (ymax - ymin) * margin_ratio
+    return ModelBox(xmin - mx, ymin - my, xmax + mx, ymax + my)
+
+
 def model_bbox(msp):
     """BBox des entites du modele -> ModelBox. None si vide."""
     from ezdxf.bbox import extents

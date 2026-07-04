@@ -11,7 +11,7 @@ from .convert import to_dxf
 from .inventory import audit, to_markdown
 from .ruleset import load_ruleset
 from .units import resolve_unit_scale
-from .viewer_export import build_page_json, model_bbox, render_png
+from .viewer_export import build_page_json, features_bbox, model_bbox, render_png
 from .walls import extract_walls
 
 
@@ -43,12 +43,14 @@ def _cmd_extract(args):
         print("ATTENTION : unites non resolues ($INSUNITS absent). "
               "Facteur 1.0 suppose ; passez --unit-scale si les metres sont faux.")
 
-    box = model_bbox(msp)
-    if box is None:
-        raise SystemExit("Model space vide : rien a exporter.")
-
     walls = extract_walls(msp, ruleset, unit_scale)
     markers = extract_blocks(msp, ruleset, unit_scale)
+
+    box = features_bbox(walls, markers)
+    if box is None:
+        box = model_bbox(msp)
+    if box is None:
+        raise SystemExit("Rien a exporter (aucune feature, model space vide).")
 
     image = "model.png"
     if args.no_png:
