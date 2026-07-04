@@ -7,6 +7,11 @@ export default function App() {
   const [showVoiles, setShowVoiles] = useState(true)
   const [showCloisons, setShowCloisons] = useState(false)
   const [showDoors, setShowDoors] = useState(true)
+  const [markerClasses, setMarkerClasses] = useState({
+    porte: true,
+    fenetre: true,
+    poteau: true,
+  })
   const [selected, setSelected] = useState(null)
   const [error, setError] = useState(false)
 
@@ -23,8 +28,8 @@ export default function App() {
   if (error)
     return (
       <p className="loading">
-        Données introuvables. Générez-les avec : .venv/bin/python -m detector
-        LGS_LA_ARC_BAT_B4_PLN_TN_260616.pdf -o viewer/public/data
+        Données introuvables. Générez-les avec : .venv/bin/python -m dwgpipe
+        extract SRT_QI_LOTB_DCE_PLANS.dwg -o viewer/public/data
       </p>
     )
   if (!data) return <p className="loading">Chargement…</p>
@@ -32,7 +37,12 @@ export default function App() {
   const page = data.pages[pageIdx]
   const totals = { voile: 0, cloison: 0 }
   for (const w of page.walls) totals[w.class] += w.length_m
-  const doorCount = page.doors ? page.doors.length : 0
+  const markerCounts = { porte: 0, fenetre: 0, poteau: 0 }
+  for (const m of page.markers || []) {
+    if (m.class in markerCounts) markerCounts[m.class] += 1
+  }
+  const toggleMarker = cls =>
+    setMarkerClasses(mc => ({ ...mc, [cls]: !mc[cls] }))
 
   return (
     <div className="app">
@@ -71,23 +81,28 @@ export default function App() {
           />
           Cloisons
         </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={showDoors}
-            onChange={e => {
-              setShowDoors(e.target.checked)
-              if (!e.target.checked && selected?.kind === 'door') setSelected(null)
-            }}
-          />
-          Portes
-        </label>
-        {selected && selected.kind === 'door' && (
+        {['porte', 'fenetre', 'poteau'].map(cls => (
+          <label key={cls}>
+            <input
+              type="checkbox"
+              checked={markerClasses[cls]}
+              onChange={() => {
+                toggleMarker(cls)
+                if (markerClasses[cls] && selected?.class === cls && selected?.kind === 'marker') {
+                  setSelected(null)
+                }
+              }}
+            />
+            {cls === 'porte' ? 'Portes' : cls === 'fenetre' ? 'Fenêtres' : 'Poteaux'}
+          </label>
+        ))}
+        {selected && selected.kind === 'marker' && (
           <span className="wall-info">
-            porte — largeur {(selected.width_m * 100).toFixed(0)} cm
+            {selected.class} — bloc {selected.block_name}
+            {selected.anonymous ? ' (anonyme)' : ''}
           </span>
         )}
-        {selected && selected.kind !== 'door' && (
+        {selected && selected.kind !== 'marker' && selected.kind !== 'door' && (
           <span className="wall-info">
             {selected.class} — L {selected.length_m.toFixed(2)} m, ép.{' '}
             {(selected.thickness_m * 100).toFixed(0)} cm
@@ -99,13 +114,14 @@ export default function App() {
         showVoiles={showVoiles}
         showCloisons={showCloisons}
         showDoors={showDoors}
+        markerClasses={markerClasses}
         selected={selected}
         onSelect={setSelected}
       />
       <footer>
         Voiles : {totals.voile.toFixed(1)} ml — Cloisons :{' '}
-        {totals.cloison.toFixed(1)} ml (échelle 1:{data.scale})
-        {' — '}Portes : {doorCount}
+        {totals.cloison.toFixed(1)} ml — Portes : {markerCounts.porte} —
+        Fenêtres : {markerCounts.fenetre} — Poteaux : {markerCounts.poteau}
       </footer>
     </div>
   )

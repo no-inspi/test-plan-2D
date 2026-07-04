@@ -7,3 +7,5 @@ viewer/public/data/
 viewer/dist/
 *.pdf
 .playwright-mcp/
+*.dwg
+*.dxf
