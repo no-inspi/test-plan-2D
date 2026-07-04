@@ -1,6 +1,7 @@
 import ezdxf
 
 from dwgpipe.workspace import Workspace
+from tests.test_dwgpipe_xref import _make_main_with_xref, _make_sub
 
 
 def _make_folder(tmp_path):
@@ -40,3 +41,65 @@ def test_load_empty_folder_raises(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="aucun"):
         Workspace.load(tmp_path)
+
+
+# --- Bug 1: fichier cible d'xref chargé deux fois -------------------------
+
+def test_xref_target_not_double_loaded(tmp_path):
+    """sub.dxf est référencé par main.dxf ; sa ligne ne doit apparaître
+    qu'UNE fois, à la position transformée (pas aussi à l'origine)."""
+    _make_sub(tmp_path / "sub.dxf")  # ligne (0,0)-(2,0)
+    _make_main_with_xref(tmp_path / "main.dxf", "sub", (10, 5))
+    ws = Workspace.load(tmp_path)
+    ents = ws.entities_in_bbox((-100, -100, 200, 200))
+    lines = [e for e in ents if e["kind"] == "line"]
+    assert len(lines) == 1
+    pts = lines[0]["points"]
+    xs = sorted(round(p[0]) for p in pts)
+    ys = [round(p[1]) for p in pts]
+    assert xs == [10, 12]
+    assert ys == [5, 5]
+
+
+# --- Bug 2: INSERT/bloc embarqué silencieusement ignoré -------------------
+
+def _make_embedded_block(path):
+    doc = ezdxf.new("R2018")
+    blk = doc.blocks.new("DOOR")
+    blk.add_line((0, 0), (2, 0), dxfattribs={"layer": "BLK"})
+    doc.modelspace().add_blockref("DOOR", (5, 5))
+    doc.saveas(path)
+
+
+def test_embedded_insert_exploded(tmp_path):
+    """La ligne d'un bloc embarqué inséré à (5,5) doit être visible,
+    transformée (pas droppée)."""
+    _make_embedded_block(tmp_path / "plan.dxf")
+    ws = Workspace.load(tmp_path)
+    ents = ws.entities_in_bbox((-100, -100, 200, 200))
+    lines = [e for e in ents if e["kind"] == "line"]
+    assert len(lines) == 1
+    pts = lines[0]["points"]
+    xs = sorted(round(p[0]) for p in pts)
+    ys = [round(p[1]) for p in pts]
+    assert xs == [5, 7]
+    assert ys == [5, 5]
+
+
+# --- Bug 3: entities_in_bbox trop grossier (bbox seulement) ---------------
+
+def _make_diagonal(path):
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1000, 1000), dxfattribs={"layer": "DIAG"})
+    doc.saveas(path)
+
+
+def test_bbox_query_is_exact(tmp_path):
+    _make_diagonal(tmp_path / "d.dxf")
+    ws = Workspace.load(tmp_path)
+    # Fenêtre que la bbox de la diagonale recoupe mais que la ligne évite.
+    missed = ws.entities_in_bbox((0, 900, 50, 950))
+    assert missed == []
+    # Fenêtre que la ligne traverse réellement.
+    hit = ws.entities_in_bbox((400, 400, 600, 600))
+    assert len(hit) == 1

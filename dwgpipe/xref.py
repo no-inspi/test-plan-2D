@@ -32,6 +32,23 @@ def _find_file(folder, xref_path, xref_name):
     return None
 
 
+def xref_target_files(doc, folder):
+    """Ensemble des fichiers du dossier référencés en xref par `doc`.
+
+    Résout chaque bloc xref vers un fichier réel (via `_find_file`) et
+    retourne les chemins trouvés. Sert à exclure ces fichiers de la liste
+    des sources « principales » (sinon leur géométrie est chargée deux fois :
+    une fois en direct, une fois injectée transformée par l'xref).
+    """
+    folder = Path(folder)
+    targets = set()
+    for name, path in _xref_blocks(doc).items():
+        f = _find_file(folder, path, name)
+        if f is not None:
+            targets.add(f.resolve())
+    return targets
+
+
 def resolve_xrefs(doc, folder, convert_fn):
     """Retourne (entités transformées, noms d'xrefs introuvables).
 

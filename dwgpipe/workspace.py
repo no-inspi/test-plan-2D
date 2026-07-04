@@ -12,9 +12,36 @@ import ezdxf
 from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon, box
 
+from . import xref as _xref
 from .convert import to_dxf
 from .tessellate import tessellate_entity
 from .xref import resolve_xrefs
+
+_MAX_EXPLODE_DEPTH = 5
+
+
+def _iter_drawable(entity, xref_names, depth=0):
+    """Rend les entités tessellisables, en explosant les blocs embarqués.
+
+    Un INSERT dont le bloc figure dans `xref_names` est un xref : il est
+    ignoré ici (résolu par resolve_xrefs avec la bonne transformation). Un
+    INSERT vers un bloc embarqué est explosé via `virtual_entities()` ; les
+    entités virtuelles sont réexaminées récursivement (blocs imbriqués),
+    avec un garde de profondeur pour éviter toute récursion pathologique.
+    """
+    if entity.dxftype() != "INSERT":
+        yield entity
+        return
+    if entity.dxf.name in xref_names:
+        return  # xref : géré par resolve_xrefs
+    if depth >= _MAX_EXPLODE_DEPTH:
+        return
+    try:
+        virtuals = list(entity.virtual_entities())
+    except Exception:
+        return
+    for v in virtuals:
+        yield from _iter_drawable(v, xref_names, depth + 1)
 
 
 @dataclass
@@ -59,8 +86,16 @@ class Workspace:
     def entities_in_bbox(self, bbox):
         if self._tree is None:
             return []
-        idx = self._tree.query(box(*bbox))
-        return [self._as_dict(self._records[int(i)]) for i in idx]
+        window = box(*bbox)
+        idx = self._tree.query(window)
+        out = []
+        for i in idx:
+            j = int(i)
+            geom = self._geoms[j]
+            if geom is not None and not geom.intersects(window):
+                continue
+            out.append(self._as_dict(self._records[j]))
+        return out
 
     def hit(self, x, y, tol):
         if self._tree is None:
@@ -78,8 +113,8 @@ class Workspace:
     def load(cls, folder, convert_fn=None):
         folder = Path(folder)
         convert_fn = convert_fn or (lambda f, d: to_dxf(f, Path(d) / (f.stem + ".dxf")))
-        sources = [f for f in folder.iterdir()
-                   if f.is_file() and f.suffix.lower() in (".dxf", ".dwg")]
+        candidates = [f for f in folder.iterdir()
+                      if f.is_file() and f.suffix.lower() in (".dxf", ".dwg")]
         records, geoms = [], []
         counter = [0]
 
@@ -98,11 +133,26 @@ class Workspace:
             geoms.append(geom)
             counter[0] += 1
 
-        for src in sources:
-            dxf_path = convert_fn(src, folder) if src.suffix.lower() == ".dwg" else src
-            doc = ezdxf.readfile(str(dxf_path))
+        def _doc_for(src):
+            path = convert_fn(src, folder) if src.suffix.lower() == ".dwg" else src
+            return ezdxf.readfile(str(path))
+
+        # 1re passe : recenser les fichiers cibles d'xref (référencés par un
+        # autre fichier du dossier). Ils seront injectés transformés, pas
+        # chargés en direct -> on les exclut des sources principales.
+        docs = {src: _doc_for(src) for src in candidates}
+        targets = set()
+        for doc in docs.values():
+            targets |= _xref.xref_target_files(doc, folder)
+
+        mains = [src for src in candidates if src.resolve() not in targets]
+
+        for src in mains:
+            doc = docs[src]
+            xref_names = set(_xref._xref_blocks(doc).keys())
             for e in doc.modelspace():
-                add(e, "main")
+                for drawable in _iter_drawable(e, xref_names):
+                    add(drawable, "main")
             extra, _missing = resolve_xrefs(doc, folder, convert_fn)
             for e in extra:
                 add(e, getattr(e, "source_tag", "xref"))
