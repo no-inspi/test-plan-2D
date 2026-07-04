@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "project": "SRT_QI_LOTB",
+  "rules": [
+    {"class": "porte",   "discriminant": "block_name", "patterns": ["*PORTE*", "P_*"], "source": "manual"},
+    {"class": "fenetre", "discriminant": "block_name", "patterns": ["*FENETRE*", "*FEN*"], "source": "manual"},
+    {"class": "poteau",  "discriminant": "block_name", "patterns": ["*POTEAU*", "*POT*"], "source": "manual"},
+    {"class": "voile",   "discriminant": "layer", "patterns": ["*MUR*", "*VOILE*"],
+     "params": {"min_thickness_m": 0.13, "max_thickness_m": 0.60}, "source": "manual"},
+    {"class": "cloison", "discriminant": "layer", "patterns": ["*CLOISON*", "*MUR*"],
+     "params": {"min_thickness_m": 0.05}, "source": "manual"}
+  ]
+}
