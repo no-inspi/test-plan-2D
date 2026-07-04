@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import ezdxf
+import uvicorn
 
 from .blocks import extract_blocks
 from .convert import to_dxf
@@ -78,6 +79,13 @@ def _cmd_extract(args):
     print(f"-> {args.output / 'walls.json'}")
 
 
+def _cmd_serve(args):
+    from .server import create_app
+    app = create_app(args.folder)
+    print(f"dwgpipe serve -> http://{args.host}:{args.port}  (dossier {args.folder})")
+    uvicorn.run(app, host=args.host, port=args.port)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="dwgpipe",
                                      description="Pipeline DWG (jalon 0)")
@@ -100,6 +108,12 @@ def main(argv=None):
     ext.add_argument("--layers", type=str, default=None,
                      help="calques a rendre dans le PNG (liste separee par des virgules ; defaut tous)")
     ext.set_defaults(func=_cmd_extract)
+
+    srv = sub.add_parser("serve", help="serveur interactif (etage 2)")
+    srv.add_argument("folder", type=Path)
+    srv.add_argument("--host", default="127.0.0.1")
+    srv.add_argument("--port", type=int, default=8000)
+    srv.set_defaults(func=_cmd_serve)
 
     args = parser.parse_args(argv)
     args.func(args)

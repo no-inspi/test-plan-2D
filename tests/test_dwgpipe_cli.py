@@ -61,3 +61,25 @@ def test_extract_with_layers_renders_png(tmp_path):
     main(["extract", str(dxf), "-o", str(out), "--ruleset", str(ruleset_path),
           "--layers", "A-MUR-EXT"])
     assert (out / "model.png").is_file()
+
+
+def test_serve_builds_app(tmp_path, monkeypatch):
+    import ezdxf
+
+    from dwgpipe import cli
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 6
+    doc.modelspace().add_line((0, 0), (10, 0), dxfattribs={"layer": "A"})
+    doc.saveas(tmp_path / "plan.dxf")
+
+    captured = {}
+
+    def fake_run(app, host, port):
+        captured["host"] = host
+        captured["port"] = port
+        captured["has_app"] = app is not None
+
+    monkeypatch.setattr(cli.uvicorn, "run", fake_run)
+    cli.main(["serve", str(tmp_path), "--port", "8123"])
+    assert captured["port"] == 8123
+    assert captured["has_app"] is True
