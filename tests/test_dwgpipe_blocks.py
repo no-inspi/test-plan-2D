@@ -47,3 +47,16 @@ def test_anonymous_flagged():
     out = extract_blocks(msp, _ruleset(), unit_scale=1.0)
     assert out[0]["anonymous"] is True
     assert out[0]["class"] == "poteau"  # matche via le calque
+
+
+def test_wall_class_rules_do_not_produce_markers():
+    doc = fx.new_doc()
+    fx.add_block_def(doc, "SYMB")
+    msp = doc.modelspace()
+    fx.add_insert(msp, "SYMB", (0, 0), layer="DF-2-CLOISONS")
+    rs = Ruleset(version=0, project="T", rules=[
+        Rule("cloison", "layer", ["DF-2-CLOISON*"], {"min_thickness_m": 0.05}, "manual"),
+        Rule("voile", "layer", ["*BETON*"], {"min_thickness_m": 0.13}, "manual"),
+    ])
+    out = extract_blocks(msp, rs, unit_scale=1.0)
+    assert out == []  # les classes murs ne produisent jamais de marker
