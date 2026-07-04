@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export default function PlanViewer({ page, showVoiles, showCloisons, showDoors, selected, onSelect }) {
+export default function PlanViewer({ page, showVoiles, showCloisons, showDoors, markerClasses, selected, onSelect }) {
   const containerRef = useRef(null)
   const drag = useRef(null)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
@@ -126,6 +126,28 @@ export default function PlanViewer({ page, showVoiles, showCloisons, showDoors, 
                 }}
               />
             </g>
+          ))}
+          {page.markers && page.markers.filter(m => markerClasses[m.class]).map(m => (
+            <circle
+              key={m.id}
+              cx={m.x}
+              cy={m.y}
+              r={5 / view.k}
+              fill={
+                selected?.id === m.id
+                  ? '#f97316'
+                  : m.class === 'porte'
+                    ? '#16a34a'
+                    : m.class === 'fenetre'
+                      ? '#0891b2'
+                      : '#9333ea'
+              }
+              style={{ cursor: 'pointer' }}
+              onClick={e => {
+                e.stopPropagation()
+                onSelect({ ...m, kind: 'marker' })
+              }}
+            />
           ))}
         </svg>
       </div>
