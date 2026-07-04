@@ -100,7 +100,11 @@ def audit(doc):
         "layouts": layouts,
         "layers": sorted(layers, key=lambda l: l["name"]),
         "blocks": sorted(blocks, key=lambda b: -b["insert_count"]),
-        "proxies": {"count": len(proxies), "sampled_decomposable": decomposable},
+        "proxies": {
+            "count": len(proxies),
+            "sampled": min(len(proxies), 20),
+            "sampled_decomposable": decomposable,
+        },
     }
 
 
@@ -112,7 +116,8 @@ def to_markdown(report):
                  f"-> {u['scale_to_m']} m/unite ({u['status']})")
     lines.append(f"- $MEASUREMENT={u['measurement']}  $ACADVER={report['acadver']}")
     lines.append(f"- Proxies AEC : {report['proxies']['count']} "
-                 f"(dont {report['proxies']['sampled_decomposable']}/20 decomposables)")
+                 f"(dont {report['proxies']['sampled_decomposable']}/"
+                 f"{report['proxies']['sampled']} decomposables)")
     lines += ["", "## Layouts", ""]
     for lo in report["layouts"]:
         lines.append(f"- {lo['name']} : {lo['entity_count']} entites")
