@@ -84,6 +84,24 @@ def _pair_geometry(a, b):
     return (c1, c2), thickness, overlap, overlap_ratio
 
 
+def measure_pair_thickness(segment, candidates, angle_tol=2.0):
+    """Épaisseur (unités de dessin) entre `segment` et son parallèle le plus
+    proche parmi `candidates` qui se recouvre longitudinalement. None sinon."""
+    best = None
+    for c in candidates:
+        if _length(c) <= 0:
+            continue
+        if _angle_diff(_angle(segment), _angle(c)) > angle_tol:
+            continue
+        geom = _pair_geometry(segment, c)
+        if geom is None:
+            continue
+        _, thickness, _, _ = geom
+        if best is None or thickness < best:
+            best = thickness
+    return best
+
+
 def _classify(thickness_m, ruleset):
     """voile si epais, cloison sinon, selon les seuils du ruleset."""
     voiles = rules_for(ruleset, "layer", class_names=["voile"])
