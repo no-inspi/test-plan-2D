@@ -265,13 +265,19 @@ class Workspace:
             seg = (tuple(r0.points[0]), tuple(r0.points[1]))
         return (False, None, r0.layer, seg)
 
-    def measure_thickness(self, layer, segment):
+    def measure_thickness(self, layer, segment, exclude_handle=None,
+                          exclude_source_file=None):
         """Épaisseur (unités dessin) au droit de `segment` : cherche un
-        parallèle proche sur le même calque parmi les records directs."""
+        parallèle proche sur le même calque parmi les records directs, en
+        EXCLUANT le record d'origine (sinon appariement avec soi-même -> 0)."""
         from .walls import measure_pair_thickness
         candidates = []
         for r in self._records:
             if r.insert_ref is not None or r.layer != layer:
+                continue
+            if (exclude_handle is not None
+                    and r.handle == exclude_handle
+                    and r.source_file == exclude_source_file):
                 continue
             if r.kind in ("line", "polyline") and len(r.points) >= 2:
                 candidates.append((tuple(r.points[0]), tuple(r.points[1])))

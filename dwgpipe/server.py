@@ -73,7 +73,8 @@ def create_app(folder):
             is_insert, block, layer, seg = d
             thickness_m = None
             if not is_insert and seg is not None and unit_scale:
-                t = workspace.measure_thickness(layer, seg)
+                t = workspace.measure_thickness(layer, seg,
+                                                ref["handle"], ref["file"])
                 thickness_m = t * unit_scale if t is not None else None
             out.append(Example(ref=ref, class_name=item["class"],
                                is_insert=is_insert, block=block, layer=layer,
