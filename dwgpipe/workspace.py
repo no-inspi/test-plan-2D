@@ -166,15 +166,54 @@ class Workspace:
 
     def zone_payload(self, bbox):
         recs = self._records_in(bbox)
-        entities, inserts = [], {}
+        total = len(recs)
+        cap = ZONE_PRIMITIVE_CAP
+
+        # regrouper les records éclatés par unité (handle, source_file)
+        groups = {}          # key -> list[EntityRecord]
+        singles = []         # records sans insert_ref (directs) + outlines déjà repliés
         for r in recs:
+            if r.insert_ref is not None and r.kind != "block_outline":
+                groups.setdefault((r.handle, r.source_file), []).append(r)
+            else:
+                singles.append(r)
+
+        emitted = list(singles)
+        # dégrade les groupes du plus lourd au plus léger tant qu'on dépasse
+        heavy = sorted(groups.values(), key=len, reverse=True)
+        light = []
+        for grp in heavy:
+            projected = len(emitted) + len(light) + len(grp)
+            if projected > cap:
+                emitted.append(self._outline_record(grp))  # 1 contour
+            else:
+                light.extend(grp)
+        emitted.extend(light)
+
+        truncated = False
+        if len(emitted) > cap:
+            emitted = emitted[:cap]
+            truncated = True
+
+        entities, inserts = [], {}
+        for r in emitted:
             entities.append(self._as_dict(r))
             if r.insert_ref is not None and r.handle not in inserts:
                 inserts[r.handle] = {"block": r.insert_ref["block"],
                                      "layer": r.insert_ref["layer"],
                                      "source_file": r.source_file}
         return {"entities": entities, "inserts": inserts,
-                "truncated": False, "total": len(entities)}
+                "truncated": truncated, "total": total}
+
+    def _outline_record(self, group):
+        """Contour bbox d'un groupe de records éclatés d'un même INSERT."""
+        xs0 = min(r.bbox[0] for r in group); ys0 = min(r.bbox[1] for r in group)
+        xs1 = max(r.bbox[2] for r in group); ys1 = max(r.bbox[3] for r in group)
+        pts = [[xs0, ys0], [xs1, ys0], [xs1, ys1], [xs0, ys1], [xs0, ys0]]
+        ref = group[0].insert_ref
+        return EntityRecord(group[0].id, ref["layer"], "block_outline", pts,
+                            (xs0, ys0, xs1, ys1), group[0].source,
+                            group[0].handle, group[0].source_file, ref)
 
     def hit(self, x, y, tol):
         if self._tree is None:
