@@ -5,15 +5,21 @@ project.json vit dans <folder>/.dwgpipe/. Sert aussi le viewer construit
 (viewer/dist) à la racine s'il existe.
 """
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from .classify import classify_features
 from .overview import robust_bounds, cluster_bboxes
 from .project import (DEFAULT_TAXONOMY, Project, add_zone, load_project,
                       save_project, set_calibration)
+from .ruleset import Ruleset, load_ruleset
+from .teach import Example, synthesize
+from .teach_store import (add_counter_example, add_example, load_examples,
+                          write_ruleset)
 from .workspace import Workspace
 
 
@@ -35,6 +41,14 @@ class CalibrationIn(BaseModel):
     unit_scale: float | None = None
 
 
+class TeachIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    zone_id: str
+    class_name: str = Field(alias="class")
+    ref: dict
+    kind: str = "example"   # "example" | "counter"
+
+
 def create_app(folder):
     folder = Path(folder)
     workspace = Workspace.load(folder)
@@ -48,6 +62,29 @@ def create_app(folder):
     if not project_path.exists():
         save_project(Project(str(folder), [], list(DEFAULT_TAXONOMY),
                              unit_scale=workspace.prefill_scale), project_path)
+
+    def _descriptors(stored, unit_scale):
+        out = []
+        for item in stored:
+            ref = item["ref"]
+            d = workspace.unit_descriptor(ref["file"], ref["handle"])
+            if d is None:
+                continue  # ref non résolue (session différente) -> ignorée
+            is_insert, block, layer, seg = d
+            thickness_m = None
+            if not is_insert and seg is not None and unit_scale:
+                t = workspace.measure_thickness(layer, seg)
+                thickness_m = t * unit_scale if t is not None else None
+            out.append(Example(ref=ref, class_name=item["class"],
+                               is_insert=is_insert, block=block, layer=layer,
+                               thickness_m=thickness_m))
+        return out
+
+    def _current_ruleset():
+        cur = dwgpipe_dir / "rulesets" / "current.json"
+        if cur.exists():
+            return load_ruleset(cur)
+        return Ruleset(0, str(folder), [])
 
     app = FastAPI()
 
@@ -94,6 +131,43 @@ def create_app(folder):
             return {"unit_scale": c.unit_scale}
         scale = set_calibration(project_path, c.p1, c.p2, c.real_m)
         return {"unit_scale": scale}
+
+    @app.post("/api/teach")
+    def teach(t: TeachIn):
+        proj = load_project(project_path)
+        zone = next((z for z in proj.zones if z.id == t.zone_id), None)
+        if zone is None:
+            raise HTTPException(status_code=404, detail="zone inconnue")
+        if t.kind == "counter":
+            add_counter_example(dwgpipe_dir, t.ref, t.class_name)
+        else:
+            add_example(dwgpipe_dir, t.ref, t.class_name)
+        examples_raw, counters_raw = load_examples(dwgpipe_dir)
+        exs = _descriptors(examples_raw, proj.unit_scale)
+        counters = _descriptors(counters_raw, proj.unit_scale)
+        syn = synthesize(exs, counters, proj.taxonomy)
+        ruleset = Ruleset(0, str(folder), syn.rules)
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
+        write_ruleset(dwgpipe_dir, ruleset, stamp)
+        result = classify_features(workspace.assembly(), ruleset,
+                                   proj.unit_scale or 1.0, tuple(zone.bbox))
+        return {"walls": result["walls"], "markers": result["markers"],
+                "metre": result["metre"], "unresolved": syn.unresolved,
+                "conflicts": syn.conflicts,
+                "calibration_required": proj.unit_scale is None}
+
+    @app.get("/api/zones/{zone_id}/classified")
+    def classified(zone_id: str):
+        proj = load_project(project_path)
+        zone = next((z for z in proj.zones if z.id == zone_id), None)
+        if zone is None:
+            raise HTTPException(status_code=404, detail="zone inconnue")
+        ruleset = _current_ruleset()
+        result = classify_features(workspace.assembly(), ruleset,
+                                   proj.unit_scale or 1.0, tuple(zone.bbox))
+        return {"walls": result["walls"], "markers": result["markers"],
+                "metre": result["metre"],
+                "calibration_required": proj.unit_scale is None}
 
     dist = Path(__file__).resolve().parent.parent / "viewer" / "dist"
     if dist.is_dir():

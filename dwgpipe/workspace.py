@@ -250,6 +250,33 @@ class Workspace:
                 "kind": best.kind, "handle": best.handle,
                 "source_file": best.source_file}
 
+    def unit_descriptor(self, source_file, handle):
+        """Retourne (is_insert, block, layer, segment|None) pour une ref, ou
+        None si non résolue. segment = ((x1,y1),(x2,y2)) pour une ligne."""
+        recs = [r for r in self._records
+                if r.handle == handle and r.source_file == source_file]
+        if not recs:
+            return None
+        r0 = recs[0]
+        if r0.insert_ref is not None:
+            return (True, r0.insert_ref["block"], r0.insert_ref["layer"], None)
+        seg = None
+        if r0.kind in ("line", "polyline") and len(r0.points) >= 2:
+            seg = (tuple(r0.points[0]), tuple(r0.points[1]))
+        return (False, None, r0.layer, seg)
+
+    def measure_thickness(self, layer, segment):
+        """Épaisseur (unités dessin) au droit de `segment` : cherche un
+        parallèle proche sur le même calque parmi les records directs."""
+        from .walls import measure_pair_thickness
+        candidates = []
+        for r in self._records:
+            if r.insert_ref is not None or r.layer != layer:
+                continue
+            if r.kind in ("line", "polyline") and len(r.points) >= 2:
+                candidates.append((tuple(r.points[0]), tuple(r.points[1])))
+        return measure_pair_thickness(segment, candidates)
+
     @classmethod
     def load(cls, folder, convert_fn=None):
         folder = Path(folder)
