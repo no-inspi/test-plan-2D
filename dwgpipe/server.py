@@ -28,10 +28,10 @@ class HitIn(BaseModel):
 
 
 class CalibrationIn(BaseModel):
-    p1: list = None
-    p2: list = None
-    real_m: float = None
-    unit_scale: float = None
+    p1: list | None = None
+    p2: list | None = None
+    real_m: float | None = None
+    unit_scale: float | None = None
 
 
 def create_app(folder):

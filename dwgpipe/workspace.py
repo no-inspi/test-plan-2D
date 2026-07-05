@@ -16,6 +16,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from . import xref as _xref
 from .convert import to_dxf
 from .tessellate import tessellate_entity
+from .units import prefill_unit_scale
 from .xref import resolve_xrefs
 
 _MAX_EXPLODE_DEPTH = 5
@@ -291,7 +292,6 @@ class Workspace:
 
         mains = [src for src in candidates if src.resolve() not in targets]
 
-        from .units import prefill_unit_scale
         ref_doc = docs[mains[0]] if mains else (next(iter(docs.values())) if docs else None)
         insunits = int(ref_doc.header.get("$INSUNITS", 0)) if ref_doc else 0
         prefill = prefill_unit_scale(ref_doc) if ref_doc else None
