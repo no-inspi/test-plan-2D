@@ -120,19 +120,33 @@ class Workspace:
             d["iref"] = r.handle
         return d
 
-    def entities_in_bbox(self, bbox):
+    def _records_in(self, bbox):
         if self._tree is None:
             return []
         window = box(*bbox)
-        idx = self._tree.query(window)
         out = []
-        for i in idx:
+        for i in self._tree.query(window):
             j = int(i)
-            geom = self._geoms[j]
-            if geom is not None and not geom.intersects(window):
+            g = self._geoms[j]
+            if g is not None and not g.intersects(window):
                 continue
-            out.append(self._as_dict(self._records[j]))
+            out.append(self._records[j])
         return out
+
+    def entities_in_bbox(self, bbox):
+        return [self._as_dict(r) for r in self._records_in(bbox)]
+
+    def zone_payload(self, bbox):
+        recs = self._records_in(bbox)
+        entities, inserts = [], {}
+        for r in recs:
+            entities.append(self._as_dict(r))
+            if r.insert_ref is not None and r.handle not in inserts:
+                inserts[r.handle] = {"block": r.insert_ref["block"],
+                                     "layer": r.insert_ref["layer"],
+                                     "source_file": r.source_file}
+        return {"entities": entities, "inserts": inserts,
+                "truncated": False, "total": len(entities)}
 
     def hit(self, x, y, tol):
         if self._tree is None:
