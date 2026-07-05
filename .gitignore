@@ -11,3 +11,4 @@ viewer/dist/
 *.dxf
 .superpowers/
 spike-aps/
+output-*/
