@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .overview import robust_bounds, cluster_bboxes
 from .project import (DEFAULT_TAXONOMY, Project, add_zone, load_project,
                       save_project, set_calibration)
 from .workspace import Workspace
@@ -78,6 +79,11 @@ def create_app(folder):
     @app.post("/api/hit")
     def hit(h: HitIn):
         return {"entity": workspace.hit(h.x, h.y, h.tol)}
+
+    @app.get("/api/overview")
+    def overview():
+        return {"robust_bounds": list(robust_bounds(workspace._records)),
+                "clusters": cluster_bboxes(workspace._records)}
 
     @app.post("/api/calibration")
     def calibration(c: CalibrationIn):

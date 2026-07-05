@@ -52,3 +52,22 @@ def test_hit_returns_unit(tmp_path):
     r = c.post("/api/hit", json={"x": 5, "y": 0, "tol": 1.0})
     ent = r.json()["entity"]
     assert ent["type"] == "entity" and ent["layer"] == "A"
+
+
+def test_overview_returns_bounds_and_clusters(tmp_path):
+    import ezdxf
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    for i in range(30):
+        msp.add_line((i, 0), (i, 1), dxfattribs={"layer": "A"})
+    for i in range(30):
+        msp.add_line((1000 + i, 0), (1000 + i, 1), dxfattribs={"layer": "B"})
+    doc.saveas(tmp_path / "plan.dxf")
+    from dwgpipe.server import create_app
+    from fastapi.testclient import TestClient
+    c = TestClient(create_app(tmp_path))
+    body = c.get("/api/overview").json()
+    assert len(body["robust_bounds"]) == 4
+    assert len(body["clusters"]) >= 2
+    assert body["clusters"][0]["label"]
