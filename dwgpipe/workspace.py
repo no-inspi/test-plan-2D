@@ -19,29 +19,43 @@ from .xref import resolve_xrefs
 
 _MAX_EXPLODE_DEPTH = 5
 
+BLOCK_EXPLODE_BUDGET = 200
+ZONE_PRIMITIVE_CAP = 20000
 
-def _iter_drawable(entity, xref_names, depth=0):
-    """Rend les entités tessellisables, en explosant les blocs embarqués.
+
+def _insert_ctx(insert):
+    return {"block": insert.dxf.name,
+            "handle": insert.dxf.handle or "",
+            "layer": insert.dxf.layer}
+
+
+def _iter_drawable(entity, xref_names, insert_ctx=None, depth=0):
+    """Rend (entité_tessellisable, insert_ctx), en explosant les blocs embarqués.
 
     Un INSERT dont le bloc figure dans `xref_names` est un xref : il est
     ignoré ici (résolu par resolve_xrefs avec la bonne transformation). Un
     INSERT vers un bloc embarqué est explosé via `virtual_entities()` ; les
     entités virtuelles sont réexaminées récursivement (blocs imbriqués),
     avec un garde de profondeur pour éviter toute récursion pathologique.
+
+    `insert_ctx` = identité de l'INSERT de PREMIER niveau (None pour une
+    entité directe), figée dès la première explosion et propagée telle
+    quelle aux niveaux imbriqués.
     """
     if entity.dxftype() != "INSERT":
-        yield entity
+        yield entity, insert_ctx
         return
     if entity.dxf.name in xref_names:
         return  # xref : géré par resolve_xrefs
     if depth >= _MAX_EXPLODE_DEPTH:
         return
+    ctx = insert_ctx or _insert_ctx(entity)  # fige le 1er niveau
     try:
         virtuals = list(entity.virtual_entities())
     except Exception:
         return
     for v in virtuals:
-        yield from _iter_drawable(v, xref_names, depth + 1)
+        yield from _iter_drawable(v, xref_names, ctx, depth + 1)
 
 
 @dataclass
@@ -52,6 +66,9 @@ class EntityRecord:
     points: list
     bbox: tuple
     source: str
+    handle: str = ""
+    source_file: str = ""
+    insert_ref: dict = None
 
 
 def _geom_for(points, kind):
@@ -81,8 +98,11 @@ class Workspace:
         return (xs0, ys0, xs1, ys1)
 
     def _as_dict(self, r):
-        return {"id": r.id, "layer": r.layer, "kind": r.kind,
-                "points": r.points, "source": r.source}
+        d = {"id": r.id, "layer": r.layer, "kind": r.kind,
+             "points": r.points, "source": r.source}
+        if r.insert_ref is not None:
+            d["iref"] = r.handle
+        return d
 
     def entities_in_bbox(self, bbox):
         if self._tree is None:
@@ -119,7 +139,7 @@ class Workspace:
         records, geoms = [], []
         counter = [0]
 
-        def add(entity, source):
+        def add(entity, source, source_file, insert_ref=None):
             tess = tessellate_entity(entity, f"e{counter[0]}")
             if tess is None or len(tess["points"]) < 1:
                 return
@@ -129,8 +149,11 @@ class Workspace:
             geom = _geom_for(tess["points"], tess["kind"])
             if geom is None:
                 return
-            records.append(EntityRecord(tess["id"], tess["layer"], tess["kind"],
-                                        tess["points"], bbox, source))
+            handle = insert_ref["handle"] if insert_ref else (
+                getattr(entity.dxf, "handle", "") or "")
+            records.append(EntityRecord(
+                tess["id"], tess["layer"], tess["kind"], tess["points"],
+                bbox, source, handle, source_file, insert_ref))
             geoms.append(geom)
             counter[0] += 1
 
@@ -148,19 +171,25 @@ class Workspace:
 
         mains = [src for src in candidates if src.resolve() not in targets]
 
+        def ingest(top, source, source_file, xref_names):
+            drawn = _iter_drawable(top, xref_names)
+            for drawable, ctx in drawn:
+                add(drawable, source, source_file, ctx)
+
         missing_xrefs = []
         for src in mains:
             doc = docs[src]
             xref_names = set(_xref._xref_blocks(doc).keys())
             for e in doc.modelspace():
-                for drawable in _iter_drawable(e, xref_names):
-                    add(drawable, "main")
+                ingest(e, "main", src.stem, xref_names)
             extra, missing = resolve_xrefs(doc, folder, convert_fn)
             for name in missing:
                 if name not in missing_xrefs:
                     missing_xrefs.append(name)
             for e in extra:
-                add(e, getattr(e, "source_tag", "xref"))
+                tag = getattr(e, "source_tag", "xref")
+                xname = tag.split(":", 1)[1] if ":" in tag else "xref"
+                ingest(e, "xref", xname, set())
 
         if not records:
             raise ValueError("aucune entité géométrique dans le dossier")
