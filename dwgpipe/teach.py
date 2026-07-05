@@ -81,6 +81,18 @@ def _block_name_rule(cls, exs, counters):
                 params={}, source="learned")
 
 
+def _layer_rule(cls, exs, counters):
+    values = [e.layer for e in exs if e.layer]
+    if len(values) != len(exs):
+        return None
+    cvals = [c.layer for c in counters if c.layer]
+    pats = _pick(values, cvals)
+    if pats is None:
+        return None
+    return Rule(class_name=cls, discriminant="layer", patterns=pats,
+                params={}, source="learned")
+
+
 def synthesize(examples, counter_examples, taxonomy):
     # conflits : même ref dans deux classes
     by_ref = {}
@@ -96,7 +108,8 @@ def synthesize(examples, counter_examples, taxonomy):
         if not exs:
             continue
         counters = [c for c in counter_examples if c.class_name == cls]
-        rule = _block_name_rule(cls, exs, counters)
+        rule = (_block_name_rule(cls, exs, counters)
+                or _layer_rule(cls, exs, counters))
         if rule is None:
             unresolved.append(cls)
             continue
