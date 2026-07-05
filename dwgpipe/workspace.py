@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import ezdxf
+from ezdxf import bbox as _ezbbox
 from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon, box
 
@@ -58,6 +59,27 @@ def _iter_drawable(entity, xref_names, insert_ctx=None, depth=0):
         yield from _iter_drawable(v, xref_names, ctx, depth + 1)
 
 
+def _explode_capped(insert, xref_names, cap):
+    """Retourne (liste [(entité, ctx), ...], over_budget). Générateur borné :
+    s'arrête après cap+1 sans matérialiser les milliers d'entités suivantes."""
+    subs, over = [], False
+    for item in _iter_drawable(insert, xref_names):
+        subs.append(item)
+        if len(subs) > cap:
+            over = True
+            break
+    return subs, over
+
+
+def _outline_points(insert):
+    """Rectangle bbox de l'INSERT (sans explosion), fermé. [] si vide."""
+    ext = _ezbbox.extents([insert])
+    if not ext.has_data:
+        return []
+    (x0, y0, *_), (x1, y1, *_) = ext.extmin, ext.extmax
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+
+
 class _Assembly:
     """Adaptateur minimal pour les extracteurs jalon 0 : __iter__ + query."""
     def __init__(self, entities):
@@ -87,7 +109,7 @@ def _geom_for(points, kind):
     """Géométrie shapely pour le hit-testing (LineString ou Polygon)."""
     if len(points) < 2:
         return Point(points[0]) if points else None
-    if kind in ("hatch",) and len(points) >= 3:
+    if kind in ("hatch", "block_outline") and len(points) >= 3:
         try:
             return Polygon(points)
         except Exception:
@@ -223,8 +245,27 @@ class Workspace:
 
         def ingest(top, source, source_file, xref_names):
             t = top.dxftype()
+            is_expandable_insert = (t == "INSERT" and top.dxf.name not in xref_names)
             if not (t == "INSERT" and top.dxf.name in xref_names):
-                source_entities.append(top)  # extractible tel quel
+                source_entities.append(top)
+            if is_expandable_insert:
+                subs, over = _explode_capped(top, xref_names, BLOCK_EXPLODE_BUDGET)
+                if over:
+                    ctx = _insert_ctx(top)
+                    pts = _outline_points(top)
+                    if not pts:
+                        return
+                    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+                    records.append(EntityRecord(
+                        f"e{counter[0]}", ctx["layer"], "block_outline", pts,
+                        (min(xs), min(ys), max(xs), max(ys)), source,
+                        ctx["handle"], source_file, ctx))
+                    geoms.append(_geom_for(pts, "block_outline"))
+                    counter[0] += 1
+                    return
+                for drawable, ctx in subs:
+                    add(drawable, source, source_file, ctx)
+                return
             for drawable, ctx in _iter_drawable(top, xref_names):
                 add(drawable, source, source_file, ctx)
 
