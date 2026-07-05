@@ -30,6 +30,23 @@ def test_thickness_needed_but_missing_is_unresolved():
     assert "voile" in syn.unresolved and "cloison" in syn.unresolved
 
 
+def test_thickness_overlap_is_unresolved():
+    exs = [_wall("1", "voile", "MUR", 0.08), _wall("2", "voile", "MUR", 0.20),
+           _wall("3", "cloison", "MUR", 0.07), _wall("4", "cloison", "MUR", 0.10)]
+    # voile min 0.08 <= cloison max 0.10 -> pas de séparation nette -> unresolved
+    syn = synthesize(exs, [], TAXO)
+    assert "voile" in syn.unresolved and "cloison" in syn.unresolved
+
+
+def test_thickness_counter_example_invalidates_split():
+    exs = [_wall("1", "voile", "MUR", 0.20), _wall("2", "voile", "MUR", 0.18),
+           _wall("3", "cloison", "MUR", 0.07), _wall("4", "cloison", "MUR", 0.05)]
+    # contre-exemple "pas voile" épais (0.30) tomberait côté voile (>=0.125 seuil)
+    counters = [_wall("9", "voile", "MUR", 0.30)]
+    syn = synthesize(exs, counters, TAXO)
+    assert "voile" in syn.unresolved and "cloison" in syn.unresolved
+
+
 def test_distinct_layers_do_not_trigger_thickness():
     exs = [_wall("1", "voile", "BETON", 0.20), _wall("2", "cloison", "PLACO", 0.05)]
     syn = synthesize(exs, [], TAXO)

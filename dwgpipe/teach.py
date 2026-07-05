@@ -102,14 +102,24 @@ def _shared_layer(voile_exs, cloison_exs):
     return None
 
 
-def _thickness_split(layer, voile_exs, cloison_exs):
+def _thickness_split(layer, voile_exs, cloison_exs, counters):
     """Deux règles layer (voile+cloison) avec seuil min_thickness_m, ou None
-    si les épaisseurs manquent (calibration requise)."""
+    si épaisseurs manquantes (calibration requise), si voile/cloison ne sont
+    pas nettement séparés, ou si un contre-exemple tomberait du mauvais côté."""
     vt = [e.thickness_m for e in voile_exs if e.thickness_m is not None]
     ct = [e.thickness_m for e in cloison_exs if e.thickness_m is not None]
-    if len(vt) != len(voile_exs) or len(ct) != len(cloison_exs) or not vt or not ct:
-        return None
+    if len(vt) != len(voile_exs) or len(ct) != len(cloison_exs):
+        return None  # épaisseurs manquantes
+    if min(vt) <= max(ct):
+        return None  # séparation voile/cloison ambiguë -> exemples à préciser
     threshold = (min(vt) + max(ct)) / 2.0
+    for c in counters:
+        if c.layer != layer or c.thickness_m is None:
+            continue
+        if c.class_name == "voile" and c.thickness_m >= threshold:
+            return None  # un "pas voile" tomberait côté voile
+        if c.class_name == "cloison" and c.thickness_m < threshold:
+            return None  # un "pas cloison" tomberait côté cloison
     voile = Rule("voile", "layer", [layer],
                  {"min_thickness_m": round(threshold, 4)}, "learned")
     cloison = Rule("cloison", "layer", [layer], {}, "learned")
@@ -125,15 +135,19 @@ def synthesize(examples, counter_examples, taxonomy):
     conflicts = [{"ref": {"file": f, "handle": h}, "classes": sorted(cs)}
                  for (f, h), cs in by_ref.items() if len(cs) > 1]
 
+    conflict_keys = {(c["ref"]["file"], c["ref"]["handle"]) for c in conflicts}
+    active = [e for e in examples
+              if (e.ref["file"], e.ref["handle"]) not in conflict_keys]
+
     handled = set()
     rules, unresolved = [], []
 
-    voile_exs = [e for e in examples if e.class_name == "voile"]
-    cloison_exs = [e for e in examples if e.class_name == "cloison"]
+    voile_exs = [e for e in active if e.class_name == "voile"]
+    cloison_exs = [e for e in active if e.class_name == "cloison"]
     shared = _shared_layer(voile_exs, cloison_exs)
     if shared is not None:
         # layer seul ne sépare pas voile de cloison -> tenter l'épaisseur
-        split = _thickness_split(shared, voile_exs, cloison_exs)
+        split = _thickness_split(shared, voile_exs, cloison_exs, counter_examples)
         handled.update({"voile", "cloison"})
         if split is not None:
             rules.extend(split)
@@ -143,7 +157,7 @@ def synthesize(examples, counter_examples, taxonomy):
     for cls in taxonomy:
         if cls in handled:
             continue
-        exs = [e for e in examples if e.class_name == cls]
+        exs = [e for e in active if e.class_name == cls]
         if not exs:
             continue
         counters = [c for c in counter_examples if c.class_name == cls]
