@@ -12,7 +12,12 @@ export default function TeachApp() {
   const [drawing, setDrawing] = useState(false)
   const [rect, setRect] = useState(null)  // {x0,y0,x1,y1} en coordonnées écran
   const [overview, setOverview] = useState(null)
+  const [activeClass, setActiveClass] = useState(null)
+  const [classified, setClassified] = useState(null)  // {walls, markers, metre, unresolved}
   const stageRef = useRef(null)
+
+  const CLASS_COLORS = { voile: '#dc2626', cloison: '#f59e0b', porte: '#2563eb',
+                         fenetre: '#0891b2', poteau: '#7c3aed' }
 
   // charge le projet au démarrage
   useEffect(() => {
@@ -30,6 +35,7 @@ export default function TeachApp() {
       setEntities(d.entities)
       fitToEntities(d.entities)
     })
+    fetch(`/api/zones/${zoneId}/classified`).then(r => r.json()).then(setClassified)
   }, [zoneId])
 
   function fitToEntities(ents) {
@@ -59,6 +65,36 @@ export default function TeachApp() {
   // transforme un point écran -> modèle (inverse de toScreen)
   const toModel = (sx, sy) => [(sx - view.x) / view.k, -(sy - view.y) / view.k]
 
+  useEffect(() => {
+    const onKey = e => {
+      const idx = parseInt(e.key, 10) - 1
+      if (project && idx >= 0 && idx < project.taxonomy.length)
+        setActiveClass(project.taxonomy[idx])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [project])
+
+  async function onCanvasClick(e) {
+    if (drawing || !activeClass || !zoneId) return
+    const p = stageRef.current.getPointerPosition()
+    const [mx, my] = toModel(p.x, p.y)
+    const evt = e.evt
+    const kind = evt.button === 2 ? 'counter' : 'example'
+    const hit = await fetch('/api/hit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ x: mx, y: my, tol: 20 / view.k }),
+    }).then(r => r.json())
+    if (!hit.entity) return
+    const res = await fetch('/api/teach', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zone_id: zoneId, class: activeClass, kind,
+                             ref: { file: hit.entity.source_file,
+                                    handle: hit.entity.handle } }),
+    }).then(r => r.json())
+    setClassified(res)
+  }
+
   function onWheel(e) {
     e.evt.preventDefault()
     const scaleBy = e.evt.deltaY < 0 ? 1.15 : 1 / 1.15
@@ -84,12 +120,23 @@ export default function TeachApp() {
           {drawing ? 'Annuler' : '+ Nouvelle zone'}
         </button>
         <span style={{ color: '#888' }}>{entities.length} entités</span>
+        {project.taxonomy.map((cls, i) => (
+          <button key={cls} onClick={() => setActiveClass(cls)}
+                  style={{ fontWeight: activeClass === cls ? 'bold' : 'normal',
+                           borderLeft: `6px solid ${CLASS_COLORS[cls] || '#888'}` }}>
+            {i + 1}. {cls}
+            {classified && classified.metre.counts[cls] != null
+              ? ` (${classified.metre.counts[cls]})` : ''}
+          </button>
+        ))}
       </header>
       <Stage
         ref={stageRef}
         width={WIDTH()}
         height={HEIGHT()}
         onWheel={onWheel}
+        onClick={onCanvasClick}
+        onContextMenu={e => { e.evt.preventDefault(); onCanvasClick(e) }}
         draggable={!drawing}
         onDragEnd={e => setView(v => ({ ...v, x: e.target.x() + v.x, y: e.target.y() + v.y }))}
         onMouseDown={e => {
@@ -139,6 +186,16 @@ export default function TeachApp() {
               listening={false}
             />
           ))}
+          {classified && classified.walls.map((w, i) => (
+            <Line key={`w${i}`} points={w.polygon.flatMap(toScreen)} closed
+                  fill={CLASS_COLORS[w.class] + '55'} stroke={CLASS_COLORS[w.class]}
+                  strokeWidth={1} listening={false} />
+          ))}
+          {classified && classified.markers.map((m, i) => {
+            const [sx, sy] = toScreen([m.x, m.y])
+            return <Line key={`m${i}`} points={[sx - 4, sy, sx + 4, sy, sx, sy - 4, sx, sy + 4]}
+                         stroke={CLASS_COLORS[m.class]} strokeWidth={2} listening={false} />
+          })}
           {rect && (
             <Line
               points={[rect.x0, rect.y0, rect.x1, rect.y0, rect.x1, rect.y1, rect.x0, rect.y1]}
