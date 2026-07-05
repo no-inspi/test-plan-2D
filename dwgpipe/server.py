@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .project import (DEFAULT_TAXONOMY, Project, add_zone, load_project,
-                      save_project)
+                      save_project, set_calibration)
 from .workspace import Workspace
 
 
@@ -27,6 +27,13 @@ class HitIn(BaseModel):
     tol: float = 1.0
 
 
+class CalibrationIn(BaseModel):
+    p1: list = None
+    p2: list = None
+    real_m: float = None
+    unit_scale: float = None
+
+
 def create_app(folder):
     folder = Path(folder)
     workspace = Workspace.load(folder)
@@ -38,7 +45,8 @@ def create_app(folder):
     dwgpipe_dir.mkdir(exist_ok=True)
     project_path = dwgpipe_dir / "project.json"
     if not project_path.exists():
-        save_project(Project(str(folder), [], list(DEFAULT_TAXONOMY)), project_path)
+        save_project(Project(str(folder), [], list(DEFAULT_TAXONOMY),
+                             unit_scale=workspace.prefill_scale), project_path)
 
     app = FastAPI()
 
@@ -50,7 +58,9 @@ def create_app(folder):
                 "zones": [{"id": z.id, "name": z.name, "bbox": z.bbox}
                           for z in proj.zones],
                 "bounds": list(workspace.bounds()),
-                "missing_xrefs": workspace.missing_xrefs}
+                "missing_xrefs": workspace.missing_xrefs,
+                "unit_scale": proj.unit_scale,
+                "insunits": workspace.insunits}
 
     @app.post("/api/zones")
     def create_zone(z: ZoneIn):
@@ -63,11 +73,21 @@ def create_app(folder):
         zone = next((z for z in proj.zones if z.id == zone_id), None)
         if zone is None:
             raise HTTPException(status_code=404, detail="zone inconnue")
-        return {"entities": workspace.entities_in_bbox(tuple(zone.bbox))}
+        return workspace.zone_payload(tuple(zone.bbox))
 
     @app.post("/api/hit")
     def hit(h: HitIn):
         return {"entity": workspace.hit(h.x, h.y, h.tol)}
+
+    @app.post("/api/calibration")
+    def calibration(c: CalibrationIn):
+        if c.unit_scale is not None:
+            proj = load_project(project_path)
+            proj.unit_scale = c.unit_scale
+            save_project(proj, project_path)
+            return {"unit_scale": c.unit_scale}
+        scale = set_calibration(project_path, c.p1, c.p2, c.real_m)
+        return {"unit_scale": scale}
 
     dist = Path(__file__).resolve().parent.parent / "viewer" / "dist"
     if dist.is_dir():

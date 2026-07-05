@@ -124,12 +124,15 @@ def _geom_for(points, kind):
 
 
 class Workspace:
-    def __init__(self, records, geoms, missing_xrefs=None, source_entities=None):
+    def __init__(self, records, geoms, missing_xrefs=None, source_entities=None,
+                 insunits=0, prefill_scale=None):
         self._records = records
         self._geoms = geoms
         self._tree = STRtree(geoms) if geoms else None
         self.missing_xrefs = list(missing_xrefs) if missing_xrefs else []
         self._source_entities = source_entities or []
+        self.insunits = insunits or 0
+        self.prefill_scale = prefill_scale
 
     def assembly(self):
         return _Assembly(self._source_entities)
@@ -288,6 +291,11 @@ class Workspace:
 
         mains = [src for src in candidates if src.resolve() not in targets]
 
+        from .units import prefill_unit_scale
+        ref_doc = docs[mains[0]] if mains else (next(iter(docs.values())) if docs else None)
+        insunits = int(ref_doc.header.get("$INSUNITS", 0)) if ref_doc else 0
+        prefill = prefill_unit_scale(ref_doc) if ref_doc else None
+
         def ingest(top, source, source_file, xref_names):
             t = top.dxftype()
             is_expandable_insert = (t == "INSERT" and top.dxf.name not in xref_names)
@@ -332,4 +340,5 @@ class Workspace:
         if not records:
             raise ValueError("aucune entité géométrique dans le dossier")
         return cls(records, geoms, missing_xrefs=missing_xrefs,
-                   source_entities=source_entities)
+                   source_entities=source_entities,
+                   insunits=insunits, prefill_scale=prefill)
