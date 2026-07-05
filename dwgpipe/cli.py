@@ -8,12 +8,14 @@ import ezdxf
 import uvicorn
 
 from .blocks import extract_blocks
+from .classify import classify_features
 from .convert import to_dxf
 from .inventory import audit, to_markdown
 from .ruleset import load_ruleset
 from .units import resolve_unit_scale
 from .viewer_export import build_page_json, features_bbox, model_bbox, render_png
 from .walls import extract_walls
+from .workspace import Workspace
 
 
 def _load_dxf(path, output):
@@ -86,6 +88,15 @@ def _cmd_serve(args):
     uvicorn.run(app, host=args.host, port=args.port)
 
 
+def _cmd_replay(args):
+    ws = Workspace.load(args.folder)
+    ruleset = load_ruleset(args.ruleset)
+    res = classify_features(ws.assembly(), ruleset, args.unit_scale or 1.0)
+    m = res["metre"]
+    print(f"voiles {m['voile_ml']:.1f} ml, cloisons {m['cloison_ml']:.1f} ml, "
+          f"blocs {m['counts']}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="dwgpipe",
                                      description="Pipeline DWG (jalon 0)")
@@ -114,6 +125,12 @@ def main(argv=None):
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8000)
     srv.set_defaults(func=_cmd_serve)
+
+    rep = sub.add_parser("replay", help="rejoue un ruleset sur un dossier (parité serveur)")
+    rep.add_argument("folder", type=Path)
+    rep.add_argument("--ruleset", type=Path, required=True)
+    rep.add_argument("--unit-scale", type=float, default=None)
+    rep.set_defaults(func=_cmd_replay)
 
     args = parser.parse_args(argv)
     args.func(args)
