@@ -54,7 +54,8 @@ def resolve_xrefs(doc, folder, convert_fn):
 
     convert_fn(src_path, dest_dir) -> chemin DXF exploitable (pour les DWG).
     Les entités retournées sont des copies transformées ; chacune porte
-    entity.source_tag = "xref:<nom>" (attribut Python, pas DXF).
+    entity.source_tag = "xref:<stem>" où <stem> est le stem du fichier
+    résolu (attribut Python, pas DXF).
 
     Le chargement (convert_fn + ezdxf.readfile) de chaque fichier référencé
     n'est fait qu'une fois par nom d'xref, même si le bloc est inséré
@@ -67,6 +68,7 @@ def resolve_xrefs(doc, folder, convert_fn):
     entities = []
     missing = []
     sub_docs = {}  # nom -> sous-document chargé, ou None si introuvable
+    stems = {}  # nom d'xref -> stem du fichier résolu
 
     def _load(name):
         if name in sub_docs:
@@ -75,6 +77,7 @@ def resolve_xrefs(doc, folder, convert_fn):
         if f is None:
             sub_docs[name] = None
             return None
+        stems[name] = f.stem
         dxf_path = convert_fn(f, folder) if f.suffix.lower() == ".dwg" else f
         sub = ezdxf.readfile(str(dxf_path))
         sub_docs[name] = sub
@@ -96,6 +99,6 @@ def resolve_xrefs(doc, folder, convert_fn):
                 copy.transform(m)
             except Exception:
                 continue
-            copy.source_tag = f"xref:{name}"
+            copy.source_tag = f"xref:{stems.get(name, name)}"
             entities.append(copy)
     return entities, missing

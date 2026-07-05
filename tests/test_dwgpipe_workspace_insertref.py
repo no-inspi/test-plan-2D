@@ -36,3 +36,23 @@ def test_direct_entities_have_no_insert_ref(tmp_path):
     assert direct[0].insert_ref is None
     assert direct[0].handle  # propre handle non vide
     assert direct[0].source_file == "plan"
+
+
+def test_xref_entity_source_file_is_resolved_file_stem(tmp_path):
+    import ezdxf
+    # fichier référencé réel : "realfloor.dxf"
+    sub = ezdxf.new("R2018")
+    sub.modelspace().add_line((0, 0), (2, 0), dxfattribs={"layer": "WALL"})
+    sub.saveas(tmp_path / "realfloor.dxf")
+    # doc principal : bloc xref nommé "XREFBLK" pointant vers realfloor.dxf
+    doc = ezdxf.new("R2018")
+    blk = doc.blocks.new("XREFBLK")
+    blk.block.dxf.flags = 4
+    blk.block.dxf.xref_path = "realfloor.dxf"
+    doc.modelspace().add_blockref("XREFBLK", (10, 5))
+    doc.saveas(tmp_path / "main.dxf")
+
+    ws = Workspace.load(tmp_path)
+    xref_recs = [r for r in ws._records if r.source == "xref"]
+    assert xref_recs, "aucune entité xref chargée"
+    assert all(r.source_file == "realfloor" for r in xref_recs)

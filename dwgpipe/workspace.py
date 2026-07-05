@@ -188,8 +188,8 @@ class Workspace:
                     missing_xrefs.append(name)
             for e in extra:
                 tag = getattr(e, "source_tag", "xref")
-                xname = tag.split(":", 1)[1] if ":" in tag else "xref"
-                ingest(e, "xref", xname, set())
+                origin_stem = tag.split(":", 1)[1] if ":" in tag else "xref"
+                ingest(e, "xref", origin_stem, set())
 
         if not records:
             raise ValueError("aucune entité géométrique dans le dossier")
