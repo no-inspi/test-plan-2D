@@ -52,7 +52,7 @@ def _iter_drawable(entity, xref_names, insert_ctx=None, depth=0):
         return
     ctx = insert_ctx or _insert_ctx(entity)  # fige le 1er niveau
     try:
-        virtuals = list(entity.virtual_entities())
+        virtuals = entity.virtual_entities()
     except Exception:
         return
     for v in virtuals:

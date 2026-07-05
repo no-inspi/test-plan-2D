@@ -28,6 +28,36 @@ def test_over_budget_block_becomes_clickable_outline(tmp_path):
     assert hit["type"] == "insert" and hit["block"] == "HEAVY"
 
 
+def test_explode_capped_is_lazy():
+    import dwgpipe.workspace as ws
+
+    consumed = {"n": 0}
+
+    class _FakeDxf:
+        name = "X"
+        handle = "1"
+        layer = "L"
+
+    class _FakeSub:
+        def dxftype(self):
+            return "LINE"
+
+    class _FakeInsert:
+        dxf = _FakeDxf()
+
+        def dxftype(self):
+            return "INSERT"
+
+        def virtual_entities(self):
+            while True:
+                consumed["n"] += 1
+                yield _FakeSub()
+
+    subs, over = ws._explode_capped(_FakeInsert(), set(), 200)
+    assert over is True
+    assert consumed["n"] <= 202  # borné : ne consomme pas le générateur infini
+
+
 def test_under_budget_block_stays_exploded(tmp_path):
     _make_heavy_block(tmp_path / "plan.dxf", BLOCK_EXPLODE_BUDGET - 50)
     ws = Workspace.load(tmp_path)
