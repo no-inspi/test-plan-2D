@@ -58,6 +58,18 @@ def _iter_drawable(entity, xref_names, insert_ctx=None, depth=0):
         yield from _iter_drawable(v, xref_names, ctx, depth + 1)
 
 
+class _Assembly:
+    """Adaptateur minimal pour les extracteurs jalon 0 : __iter__ + query."""
+    def __init__(self, entities):
+        self._entities = entities
+
+    def __iter__(self):
+        return iter(self._entities)
+
+    def query(self, dxftype):
+        return [e for e in self._entities if e.dxftype() == dxftype]
+
+
 @dataclass
 class EntityRecord:
     id: str
@@ -84,11 +96,15 @@ def _geom_for(points, kind):
 
 
 class Workspace:
-    def __init__(self, records, geoms, missing_xrefs=None):
+    def __init__(self, records, geoms, missing_xrefs=None, source_entities=None):
         self._records = records
         self._geoms = geoms
         self._tree = STRtree(geoms) if geoms else None
         self.missing_xrefs = list(missing_xrefs) if missing_xrefs else []
+        self._source_entities = source_entities or []
+
+    def assembly(self):
+        return _Assembly(self._source_entities)
 
     def bounds(self):
         xs0 = min(r.bbox[0] for r in self._records)
@@ -137,6 +153,7 @@ class Workspace:
         candidates = [f for f in folder.iterdir()
                       if f.is_file() and f.suffix.lower() in (".dxf", ".dwg")]
         records, geoms = [], []
+        source_entities = []
         counter = [0]
 
         def add(entity, source, source_file, insert_ref=None):
@@ -172,8 +189,10 @@ class Workspace:
         mains = [src for src in candidates if src.resolve() not in targets]
 
         def ingest(top, source, source_file, xref_names):
-            drawn = _iter_drawable(top, xref_names)
-            for drawable, ctx in drawn:
+            t = top.dxftype()
+            if not (t == "INSERT" and top.dxf.name in xref_names):
+                source_entities.append(top)  # extractible tel quel
+            for drawable, ctx in _iter_drawable(top, xref_names):
                 add(drawable, source, source_file, ctx)
 
         missing_xrefs = []
@@ -193,4 +212,5 @@ class Workspace:
 
         if not records:
             raise ValueError("aucune entité géométrique dans le dossier")
-        return cls(records, geoms, missing_xrefs=missing_xrefs)
+        return cls(records, geoms, missing_xrefs=missing_xrefs,
+                   source_entities=source_entities)
