@@ -14,6 +14,9 @@ export default function TeachApp() {
   const [overview, setOverview] = useState(null)
   const [activeClass, setActiveClass] = useState(null)
   const [classified, setClassified] = useState(null)  // {walls, markers, metre, unresolved}
+  const [calibrating, setCalibrating] = useState(false)
+  const [calibP1, setCalibP1] = useState(null)
+  const [payloadTruncated, setPayloadTruncated] = useState(false)
   const stageRef = useRef(null)
 
   const CLASS_COLORS = { voile: '#dc2626', cloison: '#f59e0b', porte: '#2563eb',
@@ -33,6 +36,7 @@ export default function TeachApp() {
     if (!zoneId) return
     fetch(`/api/zones/${zoneId}/entities`).then(r => r.json()).then(d => {
       setEntities(d.entities)
+      setPayloadTruncated(!!d.truncated)
       fitToEntities(d.entities)
     })
     fetch(`/api/zones/${zoneId}/classified`).then(r => r.json()).then(setClassified)
@@ -76,6 +80,23 @@ export default function TeachApp() {
   }, [project])
 
   async function onCanvasClick(e) {
+    if (calibrating) {
+      const cp = stageRef.current.getPointerPosition()
+      const [mx, my] = toModel(cp.x, cp.y)
+      if (!calibP1) { setCalibP1([mx, my]); return }
+      const real = parseFloat(window.prompt('Distance réelle entre les 2 points (m) :'))
+      if (real > 0) {
+        await fetch('/api/calibration', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p1: calibP1, p2: [mx, my], real_m: real }),
+        }).then(r => r.json())
+        const proj = await fetch('/api/project').then(r => r.json())
+        setProject(proj)
+        if (zoneId) fetch(`/api/zones/${zoneId}/classified`).then(r => r.json()).then(setClassified)
+      }
+      setCalibrating(false); setCalibP1(null)
+      return
+    }
     if (drawing || !activeClass || !zoneId) return
     const p = stageRef.current.getPointerPosition()
     const [mx, my] = toModel(p.x, p.y)
@@ -129,7 +150,25 @@ export default function TeachApp() {
               ? ` (${classified.metre.counts[cls]})` : ''}
           </button>
         ))}
+        <button onClick={() => { setCalibrating(c => !c); setCalibP1(null) }}>
+          {calibrating ? 'Annuler calibrage' : 'Calibrer'}
+        </button>
       </header>
+      {project.missing_xrefs && project.missing_xrefs.length > 0 && (
+        <div style={{ background: '#fef3c7', padding: '4px 12px' }}>
+          Xrefs manquantes : {project.missing_xrefs.join(', ')}
+        </div>
+      )}
+      {project.unit_scale == null && (
+        <div style={{ background: '#fee2e2', padding: '4px 12px' }}>
+          Échelle non calibrée — le métré est indisponible. Clique « Calibrer ».
+        </div>
+      )}
+      {payloadTruncated && (
+        <div style={{ background: '#fee2e2', padding: '4px 12px' }}>
+          Zone trop dense (affichage tronqué) — rétrécis-la.
+        </div>
+      )}
       <Stage
         ref={stageRef}
         width={WIDTH()}
@@ -205,8 +244,27 @@ export default function TeachApp() {
               dash={[6, 4]}
             />
           )}
+          {calibP1 && (() => { const [sx, sy] = toScreen(calibP1)
+            return <Line points={[sx - 6, sy, sx + 6, sy, sx, sy - 6, sx, sy + 6]}
+                         stroke="#16a34a" strokeWidth={2} listening={false} /> })()}
         </Layer>
       </Stage>
+      {classified && (
+        <footer style={{ position: 'fixed', bottom: 0, left: 0, right: 0,
+                         background: '#f8fafc', borderTop: '1px solid #ccc',
+                         padding: '4px 12px', display: 'flex', gap: 16 }}>
+          <span>voiles {classified.metre.voile_ml} ml</span>
+          <span>cloisons {classified.metre.cloison_ml} ml</span>
+          {Object.entries(classified.metre.counts).map(([k, v]) =>
+            <span key={k}>{k} {v}</span>)}
+          {classified.calibration_required &&
+            <span style={{ color: '#dc2626' }}>calibration requise</span>}
+          {classified.unresolved && classified.unresolved.length > 0 &&
+            <span style={{ color: '#f59e0b' }}>
+              à enseigner : {classified.unresolved.join(', ')}
+            </span>}
+        </footer>
+      )}
     </div>
   )
 }
