@@ -11,7 +11,16 @@ export default function TeachApp() {
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
   const [drawing, setDrawing] = useState(false)
   const [rect, setRect] = useState(null)  // {x0,y0,x1,y1} en coordonnées écran
+  const [overview, setOverview] = useState(null)
+  const [activeClass, setActiveClass] = useState(null)
+  const [classified, setClassified] = useState(null)  // {walls, markers, metre, unresolved}
+  const [calibrating, setCalibrating] = useState(false)
+  const [calibP1, setCalibP1] = useState(null)
+  const [payloadTruncated, setPayloadTruncated] = useState(false)
   const stageRef = useRef(null)
+
+  const CLASS_COLORS = { voile: '#dc2626', cloison: '#f59e0b', porte: '#2563eb',
+                         fenetre: '#0891b2', poteau: '#7c3aed' }
 
   // charge le projet au démarrage
   useEffect(() => {
@@ -19,6 +28,7 @@ export default function TeachApp() {
       setProject(p)
       if (p.zones.length) setZoneId(p.zones[0].id)
     })
+    fetch('/api/overview').then(r => r.json()).then(setOverview)
   }, [])
 
   // charge les entités de la zone active et cadre la vue dessus
@@ -26,8 +36,10 @@ export default function TeachApp() {
     if (!zoneId) return
     fetch(`/api/zones/${zoneId}/entities`).then(r => r.json()).then(d => {
       setEntities(d.entities)
+      setPayloadTruncated(!!d.truncated)
       fitToEntities(d.entities)
     })
+    fetch(`/api/zones/${zoneId}/classified`).then(r => r.json()).then(setClassified)
   }, [zoneId])
 
   function fitToEntities(ents) {
@@ -41,11 +53,68 @@ export default function TeachApp() {
     setView({ k, x: -x0 * k + 20, y: HEIGHT() + y0 * k - 20 })
   }
 
+  function fitToBounds([x0, y0, x1, y1]) {
+    const k = Math.min(WIDTH() / (x1 - x0 || 1), HEIGHT() / (y1 - y0 || 1)) * 0.9
+    setView({ k, x: -x0 * k + 20, y: HEIGHT() + y0 * k - 20 })
+  }
+
+  // cadre sur les limites robustes du dessin quand la vue d'ensemble arrive et qu'aucune zone n'est active
+  useEffect(() => {
+    if (overview && !zoneId) fitToBounds(overview.robust_bounds)
+  }, [overview, zoneId])
+
   // transforme un point modèle -> écran (Y inversé)
   const toScreen = ([x, y]) => [x * view.k + view.x, -y * view.k + view.y]
 
   // transforme un point écran -> modèle (inverse de toScreen)
   const toModel = (sx, sy) => [(sx - view.x) / view.k, -(sy - view.y) / view.k]
+
+  useEffect(() => {
+    const onKey = e => {
+      const idx = parseInt(e.key, 10) - 1
+      if (project && idx >= 0 && idx < project.taxonomy.length)
+        setActiveClass(project.taxonomy[idx])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [project])
+
+  async function onCanvasClick(e) {
+    if (calibrating) {
+      const cp = stageRef.current.getPointerPosition()
+      const [mx, my] = toModel(cp.x, cp.y)
+      if (!calibP1) { setCalibP1([mx, my]); return }
+      const real = parseFloat(window.prompt('Distance réelle entre les 2 points (m) :'))
+      if (real > 0) {
+        await fetch('/api/calibration', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p1: calibP1, p2: [mx, my], real_m: real }),
+        }).then(r => r.json())
+        const proj = await fetch('/api/project').then(r => r.json())
+        setProject(proj)
+        if (zoneId) fetch(`/api/zones/${zoneId}/classified`).then(r => r.json()).then(setClassified)
+      }
+      setCalibrating(false); setCalibP1(null)
+      return
+    }
+    if (drawing || !activeClass || !zoneId) return
+    const p = stageRef.current.getPointerPosition()
+    const [mx, my] = toModel(p.x, p.y)
+    const evt = e.evt
+    const kind = evt.button === 2 ? 'counter' : 'example'
+    const hit = await fetch('/api/hit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ x: mx, y: my, tol: 20 / view.k }),
+    }).then(r => r.json())
+    if (!hit.entity) return
+    const res = await fetch('/api/teach', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zone_id: zoneId, class: activeClass, kind,
+                             ref: { file: hit.entity.source_file,
+                                    handle: hit.entity.handle } }),
+    }).then(r => r.json())
+    setClassified(res)
+  }
 
   function onWheel(e) {
     e.evt.preventDefault()
@@ -72,12 +141,41 @@ export default function TeachApp() {
           {drawing ? 'Annuler' : '+ Nouvelle zone'}
         </button>
         <span style={{ color: '#888' }}>{entities.length} entités</span>
+        {project.taxonomy.map((cls, i) => (
+          <button key={cls} onClick={() => setActiveClass(cls)}
+                  style={{ fontWeight: activeClass === cls ? 'bold' : 'normal',
+                           borderLeft: `6px solid ${CLASS_COLORS[cls] || '#888'}` }}>
+            {i + 1}. {cls}
+            {classified && classified.metre.counts[cls] != null
+              ? ` (${classified.metre.counts[cls]})` : ''}
+          </button>
+        ))}
+        <button onClick={() => { setCalibrating(c => !c); setCalibP1(null) }}>
+          {calibrating ? 'Annuler calibrage' : 'Calibrer'}
+        </button>
       </header>
+      {project.missing_xrefs && project.missing_xrefs.length > 0 && (
+        <div style={{ background: '#fef3c7', padding: '4px 12px' }}>
+          Xrefs manquantes : {project.missing_xrefs.join(', ')}
+        </div>
+      )}
+      {project.unit_scale == null && (
+        <div style={{ background: '#fee2e2', padding: '4px 12px' }}>
+          Échelle non calibrée — le métré est indisponible. Clique « Calibrer ».
+        </div>
+      )}
+      {payloadTruncated && (
+        <div style={{ background: '#fee2e2', padding: '4px 12px' }}>
+          Zone trop dense (affichage tronqué) — rétrécis-la.
+        </div>
+      )}
       <Stage
         ref={stageRef}
         width={WIDTH()}
         height={HEIGHT()}
         onWheel={onWheel}
+        onClick={onCanvasClick}
+        onContextMenu={e => { e.evt.preventDefault(); onCanvasClick(e) }}
         draggable={!drawing}
         onDragEnd={e => setView(v => ({ ...v, x: e.target.x() + v.x, y: e.target.y() + v.y }))}
         onMouseDown={e => {
@@ -107,7 +205,16 @@ export default function TeachApp() {
           setProject(proj); setZoneId(res.id)
         }}
       >
-        <Layer listening={false}>
+        <Layer>
+          {!zoneId && overview && overview.clusters.map((c, i) => {
+            const [x0, y0, x1, y1] = c.bbox
+            const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            return (
+              <Line key={`cl${i}`} points={corners.flatMap(toScreen)} closed
+                    stroke="#0891b2" strokeWidth={2} dash={[8, 4]}
+                    onDblClick={() => fitToBounds(c.bbox)} listening />
+            )
+          })}
           {entities.map(e => (
             <Line
               key={e.id}
@@ -115,8 +222,19 @@ export default function TeachApp() {
               stroke="#334155"
               strokeWidth={1}
               closed={e.kind === 'hatch'}
+              listening={false}
             />
           ))}
+          {classified && classified.walls.map((w, i) => (
+            <Line key={`w${i}`} points={w.polygon.flatMap(toScreen)} closed
+                  fill={CLASS_COLORS[w.class] + '55'} stroke={CLASS_COLORS[w.class]}
+                  strokeWidth={1} listening={false} />
+          ))}
+          {classified && classified.markers.map((m, i) => {
+            const [sx, sy] = toScreen([m.x, m.y])
+            return <Line key={`m${i}`} points={[sx - 4, sy, sx + 4, sy, sx, sy - 4, sx, sy + 4]}
+                         stroke={CLASS_COLORS[m.class]} strokeWidth={2} listening={false} />
+          })}
           {rect && (
             <Line
               points={[rect.x0, rect.y0, rect.x1, rect.y0, rect.x1, rect.y1, rect.x0, rect.y1]}
@@ -126,8 +244,27 @@ export default function TeachApp() {
               dash={[6, 4]}
             />
           )}
+          {calibP1 && (() => { const [sx, sy] = toScreen(calibP1)
+            return <Line points={[sx - 6, sy, sx + 6, sy, sx, sy - 6, sx, sy + 6]}
+                         stroke="#16a34a" strokeWidth={2} listening={false} /> })()}
         </Layer>
       </Stage>
+      {classified && (
+        <footer style={{ position: 'fixed', bottom: 0, left: 0, right: 0,
+                         background: '#f8fafc', borderTop: '1px solid #ccc',
+                         padding: '4px 12px', display: 'flex', gap: 16 }}>
+          <span>voiles {classified.metre.voile_ml} ml</span>
+          <span>cloisons {classified.metre.cloison_ml} ml</span>
+          {Object.entries(classified.metre.counts).map(([k, v]) =>
+            <span key={k}>{k} {v}</span>)}
+          {classified.calibration_required &&
+            <span style={{ color: '#dc2626' }}>calibration requise</span>}
+          {classified.unresolved && classified.unresolved.length > 0 &&
+            <span style={{ color: '#f59e0b' }}>
+              à enseigner : {classified.unresolved.join(', ')}
+            </span>}
+        </footer>
+      )}
     </div>
   )
 }
