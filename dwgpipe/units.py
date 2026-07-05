@@ -21,3 +21,9 @@ def resolve_unit_scale(doc):
     if insunits in _INSUNITS_TO_M:
         return _INSUNITS_TO_M[insunits], "resolved"
     return 1.0, "assumed"
+
+
+def prefill_unit_scale(doc):
+    """Échelle pré-remplie depuis $INSUNITS, ou None si non déclaré (=0)."""
+    scale, status = resolve_unit_scale(doc)
+    return scale if status == "resolved" else None
