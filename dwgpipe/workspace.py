@@ -27,7 +27,7 @@ ZONE_PRIMITIVE_CAP = 20000
 
 def _insert_ctx(insert):
     return {"block": insert.dxf.name,
-            "handle": insert.dxf.handle or "",
+            "handle": getattr(insert, "source_handle", None) or (insert.dxf.handle or ""),
             "layer": insert.dxf.layer}
 
 
@@ -304,7 +304,8 @@ class Workspace:
             if geom is None:
                 return
             handle = insert_ref["handle"] if insert_ref else (
-                getattr(entity.dxf, "handle", "") or "")
+                getattr(entity, "source_handle", None)
+                or getattr(entity.dxf, "handle", "") or "")
             records.append(EntityRecord(
                 tess["id"], tess["layer"], tess["kind"], tess["points"],
                 bbox, source, handle, source_file, insert_ref))

@@ -69,6 +69,7 @@ def resolve_xrefs(doc, folder, convert_fn):
     missing = []
     sub_docs = {}  # nom -> sous-document chargé, ou None si introuvable
     stems = {}  # nom d'xref -> stem du fichier résolu
+    handle_counter = [0]   # identité synthétique stable (copy() perd le handle DXF)
 
     def _load(name):
         if name in sub_docs:
@@ -100,5 +101,7 @@ def resolve_xrefs(doc, folder, convert_fn):
             except Exception:
                 continue
             copy.source_tag = f"xref:{stems.get(name, name)}"
+            copy.source_handle = f"xr{handle_counter[0]}"
+            handle_counter[0] += 1
             entities.append(copy)
     return entities, missing

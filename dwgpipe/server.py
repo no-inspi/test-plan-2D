@@ -16,7 +16,7 @@ from .classify import classify_features
 from .overview import robust_bounds, cluster_bboxes
 from .project import (DEFAULT_TAXONOMY, Project, add_zone, load_project,
                       save_project, set_calibration)
-from .ruleset import Ruleset, load_ruleset
+from .ruleset import Ruleset
 from .teach import Example, synthesize
 from .teach_store import (add_counter_example, add_example, load_examples,
                           write_ruleset)
@@ -81,11 +81,11 @@ def create_app(folder):
                                thickness_m=thickness_m))
         return out
 
-    def _current_ruleset():
-        cur = dwgpipe_dir / "rulesets" / "current.json"
-        if cur.exists():
-            return load_ruleset(cur)
-        return Ruleset(0, str(folder), [])
+    def _synthesize_current(proj):
+        ex_raw, ct_raw = load_examples(dwgpipe_dir)
+        exs = _descriptors(ex_raw, proj.unit_scale)
+        counters = _descriptors(ct_raw, proj.unit_scale)
+        return synthesize(exs, counters, proj.taxonomy)
 
     app = FastAPI()
 
@@ -129,9 +129,13 @@ def create_app(folder):
             proj = load_project(project_path)
             proj.unit_scale = c.unit_scale
             save_project(proj, project_path)
-            return {"unit_scale": c.unit_scale}
-        scale = set_calibration(project_path, c.p1, c.p2, c.real_m)
-        return {"unit_scale": scale}
+        else:
+            set_calibration(project_path, c.p1, c.p2, c.real_m)
+        proj = load_project(project_path)
+        syn = _synthesize_current(proj)
+        write_ruleset(dwgpipe_dir, Ruleset(0, str(folder), syn.rules),
+                      datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S"))
+        return {"unit_scale": proj.unit_scale}
 
     @app.post("/api/teach")
     def teach(t: TeachIn):
@@ -143,10 +147,7 @@ def create_app(folder):
             add_counter_example(dwgpipe_dir, t.ref, t.class_name)
         else:
             add_example(dwgpipe_dir, t.ref, t.class_name)
-        examples_raw, counters_raw = load_examples(dwgpipe_dir)
-        exs = _descriptors(examples_raw, proj.unit_scale)
-        counters = _descriptors(counters_raw, proj.unit_scale)
-        syn = synthesize(exs, counters, proj.taxonomy)
+        syn = _synthesize_current(proj)
         ruleset = Ruleset(0, str(folder), syn.rules)
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
         write_ruleset(dwgpipe_dir, ruleset, stamp)
@@ -163,11 +164,13 @@ def create_app(folder):
         zone = next((z for z in proj.zones if z.id == zone_id), None)
         if zone is None:
             raise HTTPException(status_code=404, detail="zone inconnue")
-        ruleset = _current_ruleset()
+        syn = _synthesize_current(proj)
+        ruleset = Ruleset(0, str(folder), syn.rules)
         result = classify_features(workspace.assembly(), ruleset,
                                    proj.unit_scale or 1.0, tuple(zone.bbox))
         return {"walls": result["walls"], "markers": result["markers"],
-                "metre": result["metre"],
+                "metre": result["metre"], "unresolved": syn.unresolved,
+                "conflicts": syn.conflicts,
                 "calibration_required": proj.unit_scale is None}
 
     dist = Path(__file__).resolve().parent.parent / "viewer" / "dist"
