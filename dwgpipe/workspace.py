@@ -144,7 +144,26 @@ class Workspace:
             d = self._geoms[int(i)].distance(p)
             if d <= best_d:
                 best, best_d = self._records[int(i)], d
-        return self._as_dict(best) if best is not None else None
+        if best is None:
+            return None
+        if best.insert_ref is not None:
+            members = [r for r in self._records if r.handle == best.handle
+                       and r.source_file == best.source_file
+                       and r.insert_ref is not None]
+            xs0 = min(r.bbox[0] for r in members)
+            ys0 = min(r.bbox[1] for r in members)
+            xs1 = max(r.bbox[2] for r in members)
+            ys1 = max(r.bbox[3] for r in members)
+            return {"type": "insert",
+                    "block": best.insert_ref["block"],
+                    "layer": best.insert_ref["layer"],
+                    "handle": best.handle,
+                    "source_file": best.source_file,
+                    "member_ids": [r.id for r in members],
+                    "bbox": [xs0, ys0, xs1, ys1]}
+        return {"type": "entity", "id": best.id, "layer": best.layer,
+                "kind": best.kind, "handle": best.handle,
+                "source_file": best.source_file}
 
     @classmethod
     def load(cls, folder, convert_fn=None):
