@@ -55,7 +55,13 @@ def _iter_drawable(entity, xref_names, insert_ctx=None, depth=0):
         virtuals = entity.virtual_entities()
     except Exception:
         return
-    for v in virtuals:
+    while True:
+        try:
+            v = next(virtuals)
+        except StopIteration:
+            break
+        except Exception:
+            return  # entité proxy/cassée en cours d'explosion -> on arrête ce bloc proprement
         yield from _iter_drawable(v, xref_names, ctx, depth + 1)
 
 

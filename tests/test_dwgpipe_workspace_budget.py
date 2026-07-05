@@ -58,6 +58,35 @@ def test_explode_capped_is_lazy():
     assert consumed["n"] <= 202  # borné : ne consomme pas le générateur infini
 
 
+def test_iter_drawable_survives_midstream_error():
+    import dwgpipe.workspace as ws
+
+    class _FakeDxf:
+        name = "X"
+        handle = "1"
+        layer = "L"
+
+    class _FakeSub:
+        def dxftype(self):
+            return "LINE"
+
+    class _FakeInsert:
+        dxf = _FakeDxf()
+
+        def dxftype(self):
+            return "INSERT"
+
+        def virtual_entities(self):
+            yield _FakeSub()
+            yield _FakeSub()
+            raise RuntimeError("proxy cassé au milieu")
+
+    # ne doit PAS propager : on garde les 2 premières, on s'arrête proprement
+    out = list(ws._iter_drawable(_FakeInsert(), set()))
+    assert len(out) == 2
+    assert all(sub.dxftype() == "LINE" for sub, ctx in out)
+
+
 def test_under_budget_block_stays_exploded(tmp_path):
     _make_heavy_block(tmp_path / "plan.dxf", BLOCK_EXPLODE_BUDGET - 50)
     ws = Workspace.load(tmp_path)
