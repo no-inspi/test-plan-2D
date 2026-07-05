@@ -93,6 +93,29 @@ def _layer_rule(cls, exs, counters):
                 params={}, source="learned")
 
 
+def _shared_layer(voile_exs, cloison_exs):
+    vl = {e.layer for e in voile_exs}
+    cl = {e.layer for e in cloison_exs}
+    common = vl & cl
+    if len(vl) == 1 and len(cl) == 1 and common:
+        return next(iter(common))
+    return None
+
+
+def _thickness_split(layer, voile_exs, cloison_exs):
+    """Deux règles layer (voile+cloison) avec seuil min_thickness_m, ou None
+    si les épaisseurs manquent (calibration requise)."""
+    vt = [e.thickness_m for e in voile_exs if e.thickness_m is not None]
+    ct = [e.thickness_m for e in cloison_exs if e.thickness_m is not None]
+    if len(vt) != len(voile_exs) or len(ct) != len(cloison_exs) or not vt or not ct:
+        return None
+    threshold = (min(vt) + max(ct)) / 2.0
+    voile = Rule("voile", "layer", [layer],
+                 {"min_thickness_m": round(threshold, 4)}, "learned")
+    cloison = Rule("cloison", "layer", [layer], {}, "learned")
+    return [voile, cloison]
+
+
 def synthesize(examples, counter_examples, taxonomy):
     # conflits : même ref dans deux classes
     by_ref = {}
@@ -102,8 +125,24 @@ def synthesize(examples, counter_examples, taxonomy):
     conflicts = [{"ref": {"file": f, "handle": h}, "classes": sorted(cs)}
                  for (f, h), cs in by_ref.items() if len(cs) > 1]
 
+    handled = set()
     rules, unresolved = [], []
+
+    voile_exs = [e for e in examples if e.class_name == "voile"]
+    cloison_exs = [e for e in examples if e.class_name == "cloison"]
+    shared = _shared_layer(voile_exs, cloison_exs)
+    if shared is not None:
+        # layer seul ne sépare pas voile de cloison -> tenter l'épaisseur
+        split = _thickness_split(shared, voile_exs, cloison_exs)
+        handled.update({"voile", "cloison"})
+        if split is not None:
+            rules.extend(split)
+        else:
+            unresolved.extend(["voile", "cloison"])  # calibration requise
+
     for cls in taxonomy:
+        if cls in handled:
+            continue
         exs = [e for e in examples if e.class_name == cls]
         if not exs:
             continue
