@@ -11,6 +11,7 @@ export default function TeachApp() {
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
   const [drawing, setDrawing] = useState(false)
   const [rect, setRect] = useState(null)  // {x0,y0,x1,y1} en coordonnées écran
+  const [overview, setOverview] = useState(null)
   const stageRef = useRef(null)
 
   // charge le projet au démarrage
@@ -19,6 +20,7 @@ export default function TeachApp() {
       setProject(p)
       if (p.zones.length) setZoneId(p.zones[0].id)
     })
+    fetch('/api/overview').then(r => r.json()).then(setOverview)
   }, [])
 
   // charge les entités de la zone active et cadre la vue dessus
@@ -40,6 +42,16 @@ export default function TeachApp() {
     // Y inversé (modèle vers le haut, écran vers le bas)
     setView({ k, x: -x0 * k + 20, y: HEIGHT() + y0 * k - 20 })
   }
+
+  function fitToBounds([x0, y0, x1, y1]) {
+    const k = Math.min(WIDTH() / (x1 - x0 || 1), HEIGHT() / (y1 - y0 || 1)) * 0.9
+    setView({ k, x: -x0 * k + 20, y: HEIGHT() + y0 * k - 20 })
+  }
+
+  // cadre sur les limites robustes du dessin quand la vue d'ensemble arrive et qu'aucune zone n'est active
+  useEffect(() => {
+    if (overview && !zoneId) fitToBounds(overview.robust_bounds)
+  }, [overview, zoneId])
 
   // transforme un point modèle -> écran (Y inversé)
   const toScreen = ([x, y]) => [x * view.k + view.x, -y * view.k + view.y]
@@ -107,7 +119,16 @@ export default function TeachApp() {
           setProject(proj); setZoneId(res.id)
         }}
       >
-        <Layer listening={false}>
+        <Layer>
+          {!zoneId && overview && overview.clusters.map((c, i) => {
+            const [x0, y0, x1, y1] = c.bbox
+            const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            return (
+              <Line key={`cl${i}`} points={corners.flatMap(toScreen)} closed
+                    stroke="#0891b2" strokeWidth={2} dash={[8, 4]}
+                    onDblClick={() => fitToBounds(c.bbox)} listening />
+            )
+          })}
           {entities.map(e => (
             <Line
               key={e.id}
@@ -115,6 +136,7 @@ export default function TeachApp() {
               stroke="#334155"
               strokeWidth={1}
               closed={e.kind === 'hatch'}
+              listening={false}
             />
           ))}
           {rect && (
